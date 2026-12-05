@@ -1,0 +1,28 @@
+# Self-repair ping (2026-12-04). Lives in the public page repo ugc-editor/jarvis (copied there by the PC from
+# ugc-editor/cloud/jarvis_repair_ping.yml). When the Jarvis page, Jarvis chat or Watch job fails, it asks the app repo's
+# self-repair job (cloud/self_repair.py) to look at that run. It sends only the run number; nothing else here.
+name: Self-repair ping
+
+on:
+  workflow_run:
+    workflows: ["Jarvis page", "Jarvis chat", "Watch"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  ping:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask the self-repair to look
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          [ -n "$REPAIR_GH_TOKEN" ] || exit 0
+          curl -s -m 20 -o /dev/null -w "%{http_code}\n" -X POST \
+            -H "Authorization: Bearer $REPAIR_GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/ugc-editor/ugc/dispatches \
+            -d "{\"event_type\":\"repair\",\"client_payload\":{\"repo\":\"jarvis\",\"run_id\":$RUN_ID}}"
