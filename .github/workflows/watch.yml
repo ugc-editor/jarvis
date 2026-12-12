@@ -1,0 +1,67 @@
+# Watch (2026-12-05). Lives in the public page repo ugc-editor/jarvis (copied there by the PC from
+# ugc-editor/cloud/jarvis_watch_workflow.yml). Public repo = free minutes. Every 2 hours:
+#   1. Payout watch (cloud/payout_watch.py): READS the Shopify Payments account and calls his phone when payouts look
+#      paused. Read only: no payout, setting or money is ever changed.
+#   2. Health sweep (cloud/health_sweep.py): starts skipped runs again and sends jobs that keep logging the same
+#      error to the self-repair in the app repo, and watches the support drafts routine's check-ins (Telegram note
+#      when it stops checking in).
+# The log shows only short status words, never an amount or a log line.
+name: Watch
+
+on:
+  schedule:
+    - cron: "25 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test: place a test call and send a test note"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            payout_watch.py
+            health_sweep.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/cache/restore@v5
+        with:
+          path: state
+          key: watch-none
+          restore-keys: watch-
+      - name: Payout watch (read only)
+        env:
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CALL_ME_USER: ${{ secrets.CALL_ME_USER }}
+          TEST: ${{ inputs.test }}
+        run: python3 payout_watch.py
+      - name: Health sweep
+        if: always() && inputs.test != true
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 health_sweep.py
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: state
+          key: watch-${{ github.run_id }}-${{ github.run_attempt }}
