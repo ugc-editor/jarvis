@@ -1,0 +1,1355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#02050b"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<title>Jarvis</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2304070d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%232cf5a0' stroke-width='2.6'/%3E%3Ccircle cx='16' cy='16' r='3.6' fill='%23ff3d6e'/%3E%3C/svg%3E">
+<style>
+/* The live screen (2026-12-07, his ask: "really nice and dopamine live view ... with a globe ... every single metric
+   live ... a bunch of dopamine effects"). Read-only. Big numbers only (his rule: if it matters make it big, if not leave
+   it out). Sizes follow the window width (rem = .78vw). Green/red = money only. F11 full screen, S = sound. */
+:root {
+  --bg: #02050b; --panel: rgba(10, 20, 36, .72); --line: rgba(120, 200, 255, .16); --line2: rgba(120, 200, 255, .38);
+  --text: #f1f8ff; --soft: #d2e1f2; --dim: #a7bbd2; --faint: #7d93ad;
+  --cy: #3fd8ff; --vi: #a98dff; --gold: #ffd76a; --good: #2cf5a0; --bad: #ff5b77; --hot: #ff3d6e;
+  --num: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(8px, .78vw, 30px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 1.1rem; line-height: 1.35; }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.up { color: var(--good); } .down { color: var(--bad); }
+
+/* the living background: stars, two drifting nebulas, a scan line */
+#stars { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+#neb { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+#neb i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(10px); will-change: transform; }
+#neb i.a { left: -25vmax; top: -30vmax; background: radial-gradient(closest-side, rgba(63, 216, 255, .20), transparent); animation: drift 46s ease-in-out infinite alternate; }
+#neb i.b { right: -28vmax; bottom: -34vmax; background: radial-gradient(closest-side, rgba(169, 141, 255, .20), transparent); animation: drift 58s ease-in-out infinite alternate-reverse; }
+#neb i.c { left: 30vmax; top: 20vmax; width: 50vmax; height: 50vmax; background: radial-gradient(closest-side, rgba(44, 245, 160, .10), transparent); animation: drift 70s ease-in-out infinite alternate; }
+body.loss #neb i.c { background: radial-gradient(closest-side, rgba(255, 91, 119, .12), transparent); }
+@keyframes drift { from { transform: translate(0, 0) scale(1); } to { transform: translate(8vmax, 6vmax) scale(1.15); } }
+#scan { position: fixed; left: 0; right: 0; height: 22vh; z-index: 1; pointer-events: none; top: -25vh;
+  background: linear-gradient(to bottom, transparent, rgba(63, 216, 255, .045), transparent); animation: scan 9s linear infinite; }
+@keyframes scan { to { top: 105vh; } }
+#flash { position: fixed; inset: 0; z-index: 30; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 18vmin rgba(44, 245, 160, .55); transition: opacity .25s; }
+#flash.on { opacity: 1; }
+#fx { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+
+/* layout */
+#app { position: relative; z-index: 2; height: 100%; display: grid; grid-template-rows: auto 1fr auto; gap: 1rem; padding: 1.2rem 1.4rem 1rem; }
+/* pages (2026-12-07, his ask: "a bunch of stuff that I could navigate"): 1-4 or the arrow keys */
+.page { display: none; min-height: 0; }
+.page.on { display: grid; animation: pgIn .55s cubic-bezier(.2, .9, .3, 1); }
+@keyframes pgIn { from { opacity: 0; transform: translateY(1.2rem) scale(.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+#pg-sales { grid-template-rows: 1fr auto; gap: 1rem; }
+.nav { display: flex; gap: .5rem; margin-left: 2.4rem; padding: .3rem; border-radius: 99px; background: rgba(10, 20, 36, .55); border: 1px solid var(--line); }
+.nav button { font: 600 1.3rem/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--dim); background: none; border: 0; border-radius: 99px; padding: .55rem 1.25rem; cursor: pointer; letter-spacing: .03em; transition: color .2s, background .2s, box-shadow .2s; }
+.nav button i { font-style: normal; font-family: var(--num); color: var(--faint); margin-right: .45rem; font-size: 1.05rem; }
+.nav button:hover { color: var(--text); }
+.nav button.on { color: #04140e; background: linear-gradient(135deg, var(--good), var(--cy)); box-shadow: 0 0 22px rgba(44, 245, 160, .45); }
+.nav button.on i { color: rgba(4, 20, 14, .55); }
+#full { display: none; font-size: 1.3rem; background: rgba(10, 20, 36, .6); color: var(--soft); border: 1px solid var(--line2); border-radius: 99px; padding: .45rem 1rem; cursor: pointer; }
+body.embed #full { display: block; }
+header { display: flex; align-items: center; gap: 1.6rem; }
+.live { display: flex; align-items: center; gap: .7rem; font-family: var(--num); font-size: 1.7rem; letter-spacing: .28em; font-weight: 700; }
+.live b { width: 1.05rem; height: 1.05rem; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 0 rgba(255, 61, 110, .7); animation: beat 1.6s infinite; }
+@keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(255, 61, 110, .75); } 70% { box-shadow: 0 0 0 1.1rem rgba(255, 61, 110, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 61, 110, 0); } }
+.live span { color: var(--dim); font-weight: 600; letter-spacing: .2em; }
+.spacer { flex: 1; }
+#clock { font-family: var(--num); font-size: 2rem; color: var(--soft); }
+#since { font-size: 1.35rem; color: var(--soft); padding: .45rem 1.1rem; border-radius: 99px; border: 1px solid var(--line2); background: rgba(10, 20, 36, .6); }
+#since b { color: var(--gold); font-family: var(--num); }
+#snd { font-size: 1.5rem; background: rgba(10, 20, 36, .6); color: var(--text); border: 1px solid var(--line2); border-radius: 99px; padding: .35rem 1rem; cursor: pointer; }
+
+.main { display: grid; grid-template-columns: 1fr 1.75fr 1fr; gap: 1.2rem; min-height: 0; }
+.col { display: flex; flex-direction: column; gap: 1rem; min-height: 0; }
+.card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 1.3rem; padding: 1.1rem 1.4rem; overflow: hidden; }
+.card::before { content: ""; position: absolute; left: 1.4rem; top: 0; width: 4.5rem; height: 3px; border-radius: 0 0 3px 3px; background: var(--c, var(--cy)); box-shadow: 0 0 12px var(--c, var(--cy)); }
+.card::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, .07) 50%, transparent 60%) -200% 0 / 220% 100% no-repeat; animation: sheen 7s ease-in-out infinite; }
+.card:nth-child(2)::after { animation-delay: 1.7s; } .card:nth-child(3)::after { animation-delay: 3.4s; } .card:nth-child(4)::after { animation-delay: 5.1s; }
+@keyframes sheen { 0%, 60% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+.lab { font-size: 1.15rem; color: var(--dim); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.big { font-family: var(--num); font-weight: 700; line-height: 1; }
+.hero { --c: var(--good); padding: 1.4rem 1.6rem 1.3rem; }
+.hero .big { font-size: 6.4rem; margin: .5rem 0 .4rem; background: linear-gradient(180deg, #fff, #b8ffe3); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 22px rgba(44, 245, 160, .35)); }
+.vs { font-size: 1.45rem; color: var(--soft); }
+.vs b { font-family: var(--num); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.pair .big { font-size: 3.6rem; margin-top: .45rem; }
+.mid .big { font-size: 4.4rem; margin-top: .45rem; }
+.sub { font-size: 1.3rem; color: var(--soft); margin-top: .35rem; }
+.bump { animation: bump .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.14); text-shadow: 0 0 30px var(--good); } 100% { transform: scale(1); } }
+.big { display: inline-block; transform-origin: left center; }
+
+/* globe stage */
+.stage { position: relative; min-height: 0; }
+#globe { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#globe.dragging { cursor: grabbing; }
+/* chips beside the globe: the rest of the business at a glance; click = its page */
+.chips { position: absolute; bottom: 3%; z-index: 3; display: flex; flex-direction: column; gap: .8rem; }
+.chips.l { left: 0; } .chips.r { right: 0; align-items: flex-end; }
+.chip { cursor: pointer; padding: .7rem 1.2rem .75rem; border-radius: 1.1rem; background: rgba(10, 20, 36, .72); border: 1px solid var(--line2); backdrop-filter: blur(6px);
+  box-shadow: 0 0 18px rgba(63, 216, 255, .08); animation: bob 6s ease-in-out infinite; transition: border-color .2s, box-shadow .2s; min-width: 13rem; }
+.chip:nth-child(2) { animation-delay: -3s; } .chips.r .chip { animation-delay: -1.5s; text-align: right; } .chips.r .chip:nth-child(2) { animation-delay: -4.5s; }
+.chip:hover { border-color: var(--cy); box-shadow: 0 0 24px rgba(63, 216, 255, .3); }
+.chip span { display: block; font-size: 1.1rem; color: var(--dim); letter-spacing: .02em; }
+.chip b { display: inline-block; font-family: var(--num); font-size: 2.5rem; line-height: 1.05; color: var(--text); }
+.chip small { font-size: 1.05rem; color: var(--faint); margin: 0 .4rem; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.45rem); } }
+.pills { position: absolute; left: 0; top: 0; display: flex; gap: .7rem; flex-wrap: wrap; z-index: 3; }
+.pill { font-size: 1.4rem; padding: .4rem 1rem; border-radius: 99px; background: rgba(10, 20, 36, .7); border: 1px solid var(--line2); }
+.pill b { font-family: var(--num); color: var(--gold); margin-left: .35rem; }
+.stagelab { position: absolute; right: 0; top: 0; z-index: 3; font-size: 1.25rem; color: var(--dim); text-align: right; }
+.stagelab b { color: var(--soft); font-family: var(--num); font-size: 1.6rem; }
+#banner { position: absolute; left: 50%; top: 8%; z-index: 5; transform: translate(-50%, -140%) scale(.9); opacity: 0; transition: transform .6s cubic-bezier(.2, 1.4, .4, 1), opacity .4s;
+  text-align: center; padding: 1.2rem 2.6rem 1.3rem; border-radius: 1.6rem; background: linear-gradient(160deg, rgba(10, 40, 34, .92), rgba(8, 18, 34, .92));
+  border: 1px solid rgba(44, 245, 160, .6); box-shadow: 0 0 40px rgba(44, 245, 160, .35), inset 0 0 30px rgba(44, 245, 160, .12); min-width: 26rem; pointer-events: none; }
+#banner.on { transform: translate(-50%, 0) scale(1); opacity: 1; }
+#banner.milestone { border-color: var(--gold); box-shadow: 0 0 50px rgba(255, 215, 106, .45), inset 0 0 30px rgba(255, 215, 106, .15); background: linear-gradient(160deg, rgba(48, 36, 6, .94), rgba(18, 14, 4, .94)); }
+#banner .k { font-family: var(--num); letter-spacing: .35em; font-size: 1.35rem; color: var(--good); font-weight: 700; }
+#banner.milestone .k { color: var(--gold); }
+#banner .amt { font-family: var(--num); font-size: 5.6rem; font-weight: 700; line-height: 1.05; color: #fff; text-shadow: 0 0 24px rgba(44, 245, 160, .6); }
+#banner.milestone .amt { text-shadow: 0 0 24px rgba(255, 215, 106, .7); }
+#banner .where { font-size: 1.7rem; color: var(--soft); }
+#banner .what { font-size: 1.3rem; color: var(--dim); margin-top: .2rem; }
+
+/* right column */
+/* the side cards keep their height; the dial takes whatever room is left */
+.col > .card, .col > .pair { flex-shrink: 0; }
+.col > .gauge { flex: 1 1 auto; min-height: 9rem; display: flex; flex-direction: column; }
+.gauge { --c: var(--vi); }
+.gauge svg { flex: 1; width: 100%; height: 100%; min-height: 0; display: block; margin-top: .3rem; }
+.goal { margin-top: .7rem; }
+.goal .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.3rem; color: var(--soft); }
+.goal .row b { font-family: var(--num); font-size: 1.7rem; color: var(--text); }
+.bar { height: 1rem; border-radius: 99px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: .45rem; position: relative; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--cy), var(--good)); box-shadow: 0 0 14px rgba(44, 245, 160, .5); transition: width 1.4s cubic-bezier(.2, .8, .2, 1); }
+.bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: run 2.6s linear infinite; }
+@keyframes run { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+
+/* bottom row */
+.bottom { display: grid; grid-template-columns: 1.45fr 1.25fr 1fr; gap: 1.2rem; height: 27vh; min-height: 0; }
+.bottom .card { display: flex; flex-direction: column; }
+.hours { --c: var(--cy); }
+.hours svg { flex: 1; width: 100%; min-height: 0; margin-top: .4rem; }
+.camps { --c: var(--good); }
+.camp { display: grid; grid-template-columns: 1fr auto; gap: .15rem 1rem; align-items: center; margin-top: .4rem; font-size: 1.3rem; }
+.camp .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.camp .p { font-family: var(--num); font-size: 1.6rem; font-weight: 700; text-align: right; }
+.camp .track { grid-column: 1 / -1; height: .55rem; border-radius: 99px; background: rgba(255, 255, 255, .06); position: relative; overflow: hidden; }
+.camp .track i { position: absolute; top: 0; bottom: 0; border-radius: 99px; transition: width 1.2s, left 1.2s; }
+.camp.total { border-top: 1px solid var(--line2); padding-top: .4rem; margin-top: .55rem; }
+.camp.total .n { color: var(--text); font-weight: 700; }
+.places { --c: var(--gold); }
+.place { display: flex; align-items: center; gap: .8rem; margin-top: .6rem; font-size: 1.35rem; }
+.place .r { font-family: var(--num); width: 1.6rem; color: var(--faint); }
+.place .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place .c { color: var(--faint); font-size: 1.1rem; margin-left: .3rem; }
+.place .o { font-family: var(--num); font-size: 1.65rem; font-weight: 700; color: var(--gold); }
+.place.new { animation: glow 2.4s ease-out; }
+@keyframes glow { 0% { background: rgba(255, 215, 106, .25); } 100% { background: transparent; } }
+.empty { color: var(--dim); font-size: 1.35rem; margin-top: 1rem; }
+
+
+/* the other pages */
+.pg-grid { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1.2rem; }
+.pg-grid > .card, #pg-systems > .card { display: flex; flex-direction: column; min-height: 0; }
+.span2 { grid-column: span 2; }
+.huge { font-family: var(--num); font-weight: 700; line-height: 1; font-size: 7.2rem; margin: .5rem 0 .3rem; display: inline-block; transform-origin: left center; align-self: flex-start;
+  background: linear-gradient(180deg, #fff, #d9ccff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 24px rgba(169, 141, 255, .45)); }
+.huge.g { background-image: linear-gradient(180deg, #fff, #b8ffe3); filter: drop-shadow(0 0 22px rgba(44, 245, 160, .35)); }
+.huge.y { background-image: linear-gradient(180deg, #fff, #ffe9a8); filter: drop-shadow(0 0 22px rgba(255, 215, 106, .4)); }
+.huge.c { background-image: linear-gradient(180deg, #fff, #bdf2ff); filter: drop-shadow(0 0 22px rgba(63, 216, 255, .4)); }
+.minis { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; margin-top: auto; }
+.minis > div { background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-radius: 1rem; padding: .7rem 1rem; }
+.minis span { display: block; font-size: 1.1rem; color: var(--dim); }
+.minis b { font-family: var(--num); font-size: 2.6rem; line-height: 1.1; display: inline-block; }
+.minis i { display: block; font-style: normal; font-size: 1.05rem; color: var(--faint); }
+.scroll { overflow: hidden; flex: 1; min-height: 0; margin-top: .4rem; }
+.reel { display: grid; grid-template-columns: 1fr auto; gap: .15rem 1rem; align-items: baseline; padding: .5rem .2rem; text-decoration: none; color: inherit; border-bottom: 1px solid rgba(120, 200, 255, .07); }
+.reel:hover .rt { color: var(--cy); }
+.reel .rt { font-size: 1.35rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reel .rv { font-family: var(--num); font-size: 1.8rem; font-weight: 700; }
+.reel .rbar { grid-column: 1 / -1; height: .6rem; border-radius: 99px; background: rgba(255, 255, 255, .06); overflow: hidden; position: relative; }
+.reel .rbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--vi), var(--cy)); box-shadow: 0 0 12px rgba(169, 141, 255, .5); transition: width 1.2s cubic-bezier(.2, .8, .2, 1); }
+.reel.best .rbar i { background: linear-gradient(90deg, var(--gold), #fff2b8); box-shadow: 0 0 14px rgba(255, 215, 106, .6); }
+.reel .rm { grid-column: 1 / -1; font-size: 1.1rem; color: var(--faint); }
+#reels.tight .reel { padding: .3rem .2rem; } #reels.tight .rbar { height: .45rem; } #reels.tight .rm { font-size: 1rem; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .7rem; flex: 1; min-height: 0; }
+.tile { border-radius: 1rem; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); padding: .6rem 1rem; display: flex; flex-direction: column; justify-content: center; }
+.tile span { font-size: 1.15rem; color: var(--dim); }
+.tile b { font-family: var(--num); font-size: 3.2rem; line-height: 1.05; }
+.kv { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid rgba(120, 200, 255, .07); font-size: 1.3rem; color: var(--soft); }
+.kv b { font-family: var(--num); font-size: 1.9rem; color: var(--text); text-align: right; }
+.note { font-size: 1.2rem; color: var(--dim); margin-top: .6rem; line-height: 1.4; }
+.note em { color: var(--gold); font-style: normal; }
+.donutwrap { display: flex; align-items: center; gap: 1.6rem; flex: 1; min-height: 0; }
+.donutwrap svg { height: 100%; max-height: 15rem; flex: none; aspect-ratio: 1; }
+.legend { display: flex; flex-direction: column; gap: 1rem; }
+.legend div { font-size: 1.3rem; color: var(--soft); }
+.legend b { font-family: var(--num); font-size: 3rem; display: block; line-height: 1; }
+.cm { font-size: 1.25rem; color: var(--soft); padding: .55rem .9rem; margin-top: .55rem; border-radius: 1rem 1rem 1rem .3rem; background: rgba(169, 141, 255, .1); border: 1px solid rgba(169, 141, 255, .25); }
+.stages { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+.stg { padding: .45rem .9rem; border-radius: 99px; border: 1px solid var(--line2); background: rgba(10, 20, 36, .6); font-size: 1.2rem; color: var(--soft); }
+.stg b { font-family: var(--num); color: var(--gold); margin-left: .35rem; font-size: 1.4rem; }
+.arrow { color: var(--faint); }
+.todo { font-size: 1.25rem; color: var(--soft); padding: .45rem 0; border-bottom: 1px solid rgba(120, 200, 255, .07); }
+.todo b { color: var(--text); }
+.dot { display: inline-block; width: .85rem; height: .85rem; border-radius: 50%; background: var(--good); box-shadow: 0 0 10px var(--good); flex: none; animation: dotp 2.4s ease-in-out infinite; }
+.dot.late, .dot.warn { background: var(--gold); box-shadow: 0 0 10px var(--gold); } .dot.down { background: var(--bad); box-shadow: 0 0 12px var(--bad); animation-duration: .9s; }
+@keyframes dotp { 50% { opacity: .45; } }
+#pg-systems { grid-template-columns: 1.9fr 1fr; grid-template-rows: auto auto 1fr; gap: 1.2rem; }
+#pg-systems .sysbox { grid-row: 1 / span 3; }
+.sysgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .8rem; flex: 1; min-height: 0; align-content: start; }
+.sys { display: flex; gap: .9rem; align-items: flex-start; padding: .75rem 1rem; border-radius: 1rem; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.sys.late { border-color: rgba(255, 215, 106, .45); } .sys.down { border-color: rgba(255, 91, 119, .6); background: rgba(255, 91, 119, .07); }
+.sys .dot { margin-top: .45rem; }
+.sys b { display: block; font-size: 1.35rem; color: var(--text); }
+.sys span.t { font-size: 1.1rem; color: var(--dim); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sysbig { display: flex; align-items: baseline; gap: 1rem; }
+.sysbig .huge { font-size: 5.6rem; margin: .3rem 0 0; }
+.sysbig span { font-size: 1.5rem; color: var(--soft); }
+.stockrow { margin-top: .8rem; }
+.stockrow .kv { border: 0; padding: 0; }
+
+/* ticker */
+.ticker { position: relative; height: 3.2rem; overflow: hidden; border-radius: 99px; border: 1px solid var(--line); background: rgba(10, 20, 36, .6);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.ticker .tr { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 3.2rem; white-space: nowrap; will-change: transform; font-size: 1.35rem; padding-left: 100%; }
+.ticker .it b { font-family: var(--num); }
+.ticker .it.sale { color: var(--good); } .ticker .it.bad { color: var(--bad); } .ticker .it.post { color: var(--cy); } .ticker .it.comment { color: var(--vi); }
+.ticker .it .ago { color: var(--faint); margin-left: .5rem; }
+
+.offline { position: fixed; left: 50%; bottom: 5rem; z-index: 50; transform: translateX(-50%); background: #d42f4e; color: #fff; border-radius: 99px; padding: .5rem 1.4rem; font-size: 1.2rem; display: none; }
+
+/* upright screen */
+@media (orientation: portrait) {
+  :root { font-size: clamp(8px, 1.45vw, 30px); }
+  html, body { overflow-y: auto; }
+  #app { height: auto; min-height: 100%; grid-template-rows: auto auto auto; }
+  #pg-sales { grid-template-rows: auto auto; }
+  .pg-grid, #pg-systems { grid-template-columns: 1fr; grid-template-rows: none; }
+  .span2 { grid-column: auto; } #pg-systems .sysbox { grid-row: auto; }
+  .pg-grid > .card, #pg-systems > .card { min-height: 22vh; }
+  header { flex-wrap: wrap; row-gap: .7rem; gap: .9rem; }
+  .nav { order: 9; margin-left: 0; width: 100%; justify-content: space-between; } .nav button { padding: .55rem .8rem; flex: 1; }
+  .main, .col { min-height: auto; }
+  .main { grid-template-columns: 1fr 1fr; }
+  .stage { grid-column: 1 / -1; order: -1; height: 46vh; }
+  .bottom { grid-template-columns: 1fr; height: auto; }
+  .bottom .card { min-height: 22vh; }
+  .col > .gauge { min-height: 17rem; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ===== ONE PAGE (2026-12-07, his ask: "all in one tab ... really wide ... like a live feed", made for his 1440p screen).
+   Sizes follow the smaller of width and height, so it always fits one screen. ===== */
+:root { font-size: clamp(7px, min(.6vw, 1.12vh), 26px); }
+#app { grid-template-rows: auto 1fr; gap: .9rem; padding: 1rem 1.2rem 1rem; }
+.board { display: grid; grid-template-columns: 1fr 1.55fr 1.05fr .95fr; grid-template-rows: minmax(0, 1fr) 27%; gap: 1rem; min-height: 0; }
+.board .col { display: flex; flex-direction: column; gap: .9rem; min-height: 0; }
+.board .col > .card, .board .col > .pair { flex-shrink: 0; }
+.board .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+.board .pair .big { font-size: 3.5rem; margin-top: .4rem; }
+.board .hero .big { font-size: 5.6rem; margin: .35rem 0 .3rem; }
+.board .colA .card { padding: .85rem 1.2rem .9rem; } .board .colA .hero { padding: 1rem 1.3rem; }
+.board .colA .goal { margin-top: .45rem; } .board .colA .pair .big { font-size: 3.2rem; }
+.board .colA > .gauge { flex: 1 1 0; min-height: 7rem; display: flex; flex-direction: column; }
+.stage { grid-column: 2; grid-row: 1; }
+.colC { grid-column: 3; grid-row: 1; }
+.feedcard { grid-column: 4; grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; }
+.strip { grid-column: 2 / 4; grid-row: 2; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 1rem; min-height: 0; }
+/* 2026-12-08: the hour chart is gone (his ask) and the money column runs the full height, everything in it bigger */
+.board .colA { grid-column: 1; grid-row: 1 / 3; }
+.board .colA .hero .big { font-size: 7.2rem; }
+.board .colA .pair .big { font-size: 4.3rem; }
+.board .colA .card .lab { font-size: 1.35rem; }
+.board .colA .sub, .board .colA .vs { font-size: 1.35rem; }
+.board .colA > .duo { min-height: 16rem; }
+.board .colA .bestad .baname { font-size: 1.7rem; white-space: normal; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.board .colA .bestad .big { font-size: 4.6rem; }
+.board .colA .bestad .bastats { font-size: 1.3rem; }
+.board .colA .bestad .bastats b { font-size: 1.45rem; }
+.strip .card { display: flex; flex-direction: column; min-height: 0; }
+.lab2 { color: var(--faint); text-transform: none; letter-spacing: 0; font-weight: 500; }
+#full { display: none; font-size: 1.3rem; background: rgba(10, 20, 36, .6); color: var(--soft); border: 1px solid var(--line2); border-radius: 99px; padding: .45rem 1rem; cursor: pointer; }
+body.embed #full { display: block; }
+
+/* globe modes (2026-12-08): Today / Black Friday / every order ever */
+.modes { position: absolute; left: 50%; bottom: 2.5%; transform: translateX(-50%); z-index: 4; display: flex; gap: .3rem; padding: .3rem;
+  border-radius: 99px; background: rgba(10, 20, 36, .72); border: 1px solid var(--line2); backdrop-filter: blur(6px); }
+.modes button { font: 600 1.15rem var(--ui, "Segoe UI"); color: var(--dim); background: none; border: 0; border-radius: 99px; padding: .45rem 1rem; cursor: pointer; white-space: nowrap; }
+.modes button:hover { color: var(--text); }
+.modes button.on { color: #04131f; background: linear-gradient(90deg, var(--cy), var(--good)); box-shadow: 0 0 16px rgba(63, 216, 255, .45); }
+.modes button[data-m="bf"].on { background: linear-gradient(90deg, #ffd76a, #ff9f43); box-shadow: 0 0 18px rgba(255, 190, 80, .55); }
+.stagelab .rp { color: #ffd76a; font-family: var(--num); }
+
+/* globe: drag it; chips sit in its corners */
+#globe { cursor: grab; touch-action: none; }
+#globe.dragging { cursor: grabbing; }
+.chips { position: absolute; bottom: 2.5%; z-index: 3; display: flex; flex-direction: column; gap: .7rem; pointer-events: none; }
+.chips.l { left: 0; } .chips.r { right: 0; align-items: flex-end; }
+.chip { padding: .6rem 1.1rem .65rem; border-radius: 1.1rem; background: rgba(10, 20, 36, .72); border: 1px solid var(--line2); backdrop-filter: blur(6px);
+  box-shadow: 0 0 18px rgba(63, 216, 255, .08); animation: bob 6s ease-in-out infinite; min-width: 12rem; }
+.chip:nth-child(2) { animation-delay: -3s; } .chips.r .chip { animation-delay: -1.5s; text-align: right; } .chips.r .chip:nth-child(2) { animation-delay: -4.5s; }
+.chip span { display: block; font-size: 1.1rem; color: var(--dim); }
+.chip b { display: inline-block; font-family: var(--num); font-size: 2.4rem; line-height: 1.05; color: var(--text); }
+.chip small { font-size: 1.05rem; color: var(--faint); margin: 0 .45rem; }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-.45rem); } }
+
+/* organic column */
+.huge { font-family: var(--num); font-weight: 700; line-height: 1; font-size: 6rem; margin: .4rem 0 .2rem; display: inline-block; transform-origin: left center; align-self: flex-start;
+  background: linear-gradient(180deg, #fff, #d9ccff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 24px rgba(169, 141, 255, .45)); }
+.ighero { display: flex; flex-direction: column; }
+.minis { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .7rem; margin-top: .8rem; }
+.minis > div { background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-radius: 1rem; padding: .55rem .8rem; }
+.minis span { display: block; font-size: 1.05rem; color: var(--dim); }
+.minis b { font-family: var(--num); font-size: 2.3rem; line-height: 1.1; display: inline-block; }
+.minis i { display: block; font-style: normal; font-size: .98rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board .colC > .reelscard { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.board .pills { right: 14rem; }
+.scroll { overflow: hidden; flex: 1; min-height: 0; margin-top: .3rem; }
+.reel { display: grid; grid-template-columns: 1fr auto; gap: .12rem 1rem; align-items: baseline; padding: .42rem .1rem; text-decoration: none; color: inherit; border-bottom: 1px solid rgba(120, 200, 255, .07); }
+.reel:hover .rt { color: var(--cy); }
+.reel .rt { font-size: 1.3rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reel .rv { font-family: var(--num); font-size: 1.75rem; font-weight: 700; }
+.reel .rbar { grid-column: 1 / -1; height: .55rem; border-radius: 99px; background: rgba(255, 255, 255, .06); overflow: hidden; position: relative; }
+.reel .rbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--vi), var(--cy)); box-shadow: 0 0 12px rgba(169, 141, 255, .5); transition: width 1.2s cubic-bezier(.2, .8, .2, 1); }
+.reel.best .rbar i { background: linear-gradient(90deg, var(--gold), #fff2b8); box-shadow: 0 0 14px rgba(255, 215, 106, .6); }
+.reel .rm { grid-column: 1 / -1; font-size: 1.05rem; color: var(--faint); }
+#reels.tight .reel { padding: .26rem .1rem; } #reels.tight .rm { display: none; }
+.mtiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; margin-top: .6rem; }
+.mtile { border-radius: .9rem; border: 1px solid var(--line); background: rgba(255, 255, 255, .035); padding: .45rem .7rem; }
+.mtile span { display: block; font-size: 1rem; color: var(--dim); white-space: nowrap; }
+.mtile b { font-family: var(--num); font-size: 2.2rem; line-height: 1.1; }
+.mtile.hot b { color: var(--good); text-shadow: 0 0 14px rgba(44, 245, 160, .5); }
+
+/* 2026-12-08: views on every platform + best ad */
+.herotop { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.ivis { font-size: 1.1rem; color: var(--faint); white-space: nowrap; }
+.ivis b { font-family: var(--num); color: var(--soft); font-size: 1.3rem; }
+.plats { display: grid; grid-template-columns: repeat(6, 1fr); gap: .55rem; margin-top: .7rem; }
+.plats > .plat { grid-column: span 2; } .plats > .plat.yt, .plats > .plat.tt { grid-column: span 3; }
+.plat { position: relative; border-radius: 1rem; padding: .55rem .7rem .5rem; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); overflow: hidden; min-width: 0; }
+.plat::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--pc); box-shadow: 0 0 12px var(--pc); }
+.plat::after { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 90% at 0% 0%, var(--pg), transparent 60%); pointer-events: none; }
+.plat .pi { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: .6rem; font-style: normal; font-weight: 800; font-size: 1.2rem; color: #fff; background: var(--pc); box-shadow: 0 0 12px var(--pg); margin-right: .4rem; vertical-align: middle; }
+.plat span { font-size: 1.02rem; color: var(--dim); vertical-align: middle; white-space: nowrap; }
+.plat b { display: block; font-family: var(--num); font-size: 2.9rem; line-height: 1.15; margin-top: .25rem; position: relative; z-index: 1; }
+.plat em { display: block; font-style: normal; font-size: .95rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plat.ig { --pc: linear-gradient(135deg, #feda75, #d62976 45%, #962fbf 75%, #4f5bd5); --pg: rgba(214, 41, 118, .22); }
+.plat.ig::before { background: linear-gradient(90deg, #feda75, #d62976, #962fbf, #4f5bd5); box-shadow: 0 0 12px rgba(214, 41, 118, .6); }
+.plat.fb { --pc: #1877f2; --pg: rgba(24, 119, 242, .22); }
+.plat.yt { --pc: #ff0033; --pg: rgba(255, 0, 51, .2); }
+.plat.tt { --pc: #25f4ee; --pg: rgba(37, 244, 238, .12); }
+.plat.off { opacity: .45; } .plat.off b { color: var(--faint); }
+.plat.lead b { color: #fff; text-shadow: 0 0 18px var(--pg), 0 0 30px var(--pg); }
+/* 2026-12-11 (his ask): one total for every platform + Today / Yesterday / 7 days / 30 days + up/down per card */
+.vper { display: inline-flex; gap: .2rem; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 99px; padding: .2rem; flex-shrink: 0; }
+.herotop .lab { white-space: nowrap; }
+.vper button { font: 600 1rem/1 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--dim); background: none; border: 0; border-radius: 99px; padding: .42rem .6rem; cursor: pointer; transition: color .2s, background .2s, box-shadow .2s; }
+.vper button:hover { color: var(--text); }
+.vper button.on { color: #160c2c; background: linear-gradient(135deg, #d8ccff, var(--vi)); box-shadow: 0 0 16px rgba(169, 141, 255, .5); }
+.vtotal { display: flex; align-items: baseline; gap: .9rem; flex-wrap: wrap; }
+.vtotal .huge { font-size: 4.8rem; margin: .25rem 0 0; }
+.vtotal .ivis { margin-left: auto; }
+.vdelta { font-family: var(--num); font-size: 1.7rem; font-weight: 700; white-space: nowrap; }
+.vdelta small { font-family: "Segoe UI", sans-serif; font-weight: 500; font-size: 1rem; color: var(--faint); margin-left: .4rem; }
+.dl { font-style: normal; font-family: var(--num); font-weight: 700; margin-right: .35rem; }
+.plat em .dl { font-size: 1.1rem; }
+.dl.up, .vdelta.up { color: var(--good); text-shadow: 0 0 10px rgba(44, 245, 160, .4); }
+.dl.down, .vdelta.down { color: var(--bad); text-shadow: 0 0 10px rgba(255, 91, 119, .35); }
+.dl.flat, .vdelta.flat { color: var(--faint); text-shadow: none; }
+.plat b.long { font-size: 2.35rem; } .plat b.longer { font-size: 1.95rem; }
+.hot { display: none; margin-top: .7rem; padding: .55rem .9rem; border-radius: 99px; text-decoration: none; color: var(--soft); font-size: 1.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(90deg, rgba(255, 106, 0, .22), rgba(255, 61, 110, .1) 60%, transparent); border: 1px solid rgba(255, 140, 60, .45); box-shadow: 0 0 22px rgba(255, 106, 0, .18); animation: hotglow 2.6s ease-in-out infinite; }
+.hot b { font-family: var(--num); color: #ffb36b; font-size: 1.45rem; }
+.hot:hover { color: #fff; }
+@keyframes hotglow { 50% { box-shadow: 0 0 34px rgba(255, 106, 0, .38); } }
+.reel .pt { display: inline-grid; place-items: center; min-width: 2.6rem; height: 1.55rem; padding: 0 .35rem; border-radius: .45rem; font-size: .9rem; font-weight: 800; color: #fff; margin-right: .5rem; vertical-align: .1rem; letter-spacing: .02em; }
+.pt.instagram { background: linear-gradient(135deg, #d62976, #962fbf); } .pt.facebook { background: #1877f2; } .pt.youtube { background: #ff0033; }
+.pt.tiktok { background: #111; box-shadow: inset 2px 0 0 #25f4ee, inset -2px 0 0 #fe2c55; }
+.reel.r-tiktok .rbar i { background: linear-gradient(90deg, #fe2c55, #25f4ee); box-shadow: 0 0 12px rgba(37, 244, 238, .45); }
+.reel.r-facebook .rbar i { background: linear-gradient(90deg, #1877f2, var(--cy)); box-shadow: 0 0 12px rgba(24, 119, 242, .5); }
+.reel.r-youtube .rbar i { background: linear-gradient(90deg, #ff0033, #ff8a5b); box-shadow: 0 0 12px rgba(255, 0, 51, .45); }
+.bestad { background: linear-gradient(150deg, rgba(255, 215, 106, .12), rgba(10, 20, 36, .7) 55%), var(--panel); border-color: rgba(255, 215, 106, .32); }
+.bestad .baname { font-weight: 700; color: #fff3c9; margin-top: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board .colA > .duo { flex: 1 1 0; min-height: 9rem; grid-template-columns: 1fr 1.1fr; }
+.duo > .card { display: flex; flex-direction: column; min-height: 0; }
+.bestad > * { flex-shrink: 0; }
+.duo > .gauge svg { flex: 1; min-height: 0; width: 100%; }
+.bestad .baname { font-size: 1.35rem; }
+.board .colA .bestad .big { font-size: 3.3rem; line-height: 1; margin: .35rem 0 .3rem; color: var(--good); text-shadow: 0 0 22px rgba(44, 245, 160, .45); }
+.bestad .bastats { font-size: 1.05rem; color: var(--dim); line-height: 1.5; margin-top: auto; }
+.bestad .bastats b { font-family: var(--num); color: var(--soft); font-size: 1.25rem; }
+.bestad.none .big { color: var(--faint); text-shadow: none; }
+
+/* live feed */
+.ldot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; background: var(--hot); margin-right: .6rem; vertical-align: .05rem; animation: beat 1.6s infinite; }
+.feed { flex: 1; min-height: 0; overflow: hidden; margin-top: .5rem; display: flex; flex-direction: column; gap: .45rem;
+  -webkit-mask-image: linear-gradient(180deg, #000 85%, transparent); mask-image: linear-gradient(180deg, #000 85%, transparent); }
+.fi { display: grid; grid-template-columns: 2.4rem 1fr; gap: .1rem .7rem; padding: .6rem .8rem; border-radius: 1rem; background: rgba(255, 255, 255, .03); border: 1px solid rgba(120, 200, 255, .08); flex-shrink: 0; }
+.fi .ic { grid-row: 1 / 3; font-size: 1.6rem; line-height: 1.2; text-align: center; }
+.fi .tt { font-size: 1.28rem; color: var(--soft); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fi .tt b { font-family: var(--num); color: var(--text); }
+.fi .sb { font-size: 1.05rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi.sale { border-color: rgba(44, 245, 160, .28); background: linear-gradient(90deg, rgba(44, 245, 160, .09), rgba(255, 255, 255, .02)); }
+.fi.sale .tt b { color: var(--good); }
+.fi.bad { border-color: rgba(255, 91, 119, .35); } .fi.bad .tt { color: #ffc2cd; }
+.fi.post { border-color: rgba(63, 216, 255, .22); } .fi.comment { border-color: rgba(169, 141, 255, .25); }
+.fi.fresh { animation: fin 1.1s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes fin { 0% { transform: translateX(110%); opacity: 0; } 60% { box-shadow: 0 0 30px rgba(44, 245, 160, .55); } 100% { transform: none; opacity: 1; } }
+
+/* selling today */
+.prod { display: grid; grid-template-columns: 1fr auto; gap: .12rem 1rem; align-items: baseline; margin-top: .55rem; }
+.prod .rt { font-size: 1.3rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prod .rv { font-family: var(--num); font-size: 1.65rem; font-weight: 700; color: var(--good); }
+.prod .rbar { grid-column: 1 / -1; height: .5rem; border-radius: 99px; background: rgba(255, 255, 255, .06); overflow: hidden; position: relative; }
+.prod .rbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--good), var(--cy)); transition: width 1.2s; }
+
+/* upright screen: everything stacks */
+@media (orientation: portrait) {
+  :root { font-size: clamp(8px, 1.45vw, 30px); }
+  html, body { overflow-y: auto; }
+  #app { height: auto; min-height: 100%; }
+  .board { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .stage { grid-column: 1 / -1; grid-row: auto; order: -1; height: 46vh; }
+  .colA, .colC, .board .colA { grid-column: auto; grid-row: auto; }
+  .feedcard { grid-column: 1 / -1; grid-row: auto; height: 60vh; }
+  .strip { grid-column: 1 / -1; grid-row: auto; grid-template-columns: 1fr 1fr; }
+  .strip .card { min-height: 22vh; }
+  .colA > .gauge { min-height: 17rem; }
+}
+</style>
+<style>
+/* ===== the phone (2026-12-12) ===== */
+#full { display: none !important; }
+#tabs { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45; display: flex; gap: 4px;
+  padding: 5px; border-radius: 99px; background: rgba(10, 20, 36, .88); border: 1px solid rgba(120, 200, 255, .3); backdrop-filter: blur(10px); }
+#tabs a { padding: 10px 24px; border-radius: 99px; color: #a7bbd2; font: 600 16px/1 "Segoe UI", system-ui, sans-serif; text-decoration: none; }
+#tabs a.on { color: #04140e; background: linear-gradient(135deg, var(--good), var(--cy)); }
+#asof { font-size: 1.2rem; color: var(--dim); }
+#gate { display: none; position: fixed; inset: 0; z-index: 99; background: #02050b; color: #f1f8ff; align-items: center; justify-content: center;
+  text-align: center; padding: 30px; font: 18px/1.5 system-ui, sans-serif; }
+@media (max-width: 760px) {
+  :root { font-size: 10.5px; }
+  html, body { overflow-y: auto; overflow-x: hidden; height: auto; }
+  #app { height: auto; min-height: 100vh; padding: calc(12px + env(safe-area-inset-top)) 12px 96px; gap: 12px; }
+  header { flex-wrap: wrap; gap: 8px 12px; } header .spacer { flex: 1; }
+  .live { font-size: 18px; letter-spacing: .16em; } .live b { width: 11px; height: 11px; } .live span { display: none; }
+  #clock { display: none; } #since { order: 5; font-size: 15px; padding: 7px 13px; } #asof { order: 6; font-size: 14px; } #snd { font-size: 18px; }
+  .board { display: flex; flex-direction: column; gap: 12px; }
+  .board .col { display: flex; gap: 12px; }
+  .board .colA { order: 1; } .board .stage { order: 2; height: 96vw; max-height: 480px; } .board .colC { order: 3; }
+  .board .strip { order: 4; display: flex; flex-direction: column; gap: 12px; } .board .feedcard { order: 5; height: 460px; }
+  .board .pair { gap: 12px; } .board .pair.duo { grid-template-columns: 1fr; }
+  .card, .board .colA .card, .board .colA .hero { padding: 14px 15px; min-height: 0; }
+  .lab, .lab span { font-size: 14px; letter-spacing: .04em; } .lab2 { display: none; }
+  .board .hero .big { font-size: 58px; } .board .pair .big { font-size: 34px; } .sub, .vs { font-size: 15px; }
+  .gauge svg { max-width: 290px; margin: 0 auto; display: block; height: auto; }
+  .bestad .baname { font-size: 18px; } .bastats, .bastats * { font-size: 15px; }
+  .chips { position: static !important; } .stage .chips { display: none; }
+  #stagelab { font-size: 14px; } #stagelab b { font-size: 22px; } .modes button { font-size: 14px; padding: 9px 14px; }
+  .herotop { flex-direction: column; align-items: flex-start; gap: 9px; } .vper { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .vper button { font-size: 13px; padding: 9px 2px; white-space: nowrap; }
+  .vtotal { flex-wrap: wrap; } .huge, .vtotal .huge { font-size: 54px; } .vdelta { font-size: 15px; } .ivis { font-size: 14px; }
+  .plats { display: grid !important; grid-template-columns: 1fr; gap: 6px; }
+  .plat { display: grid !important; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 8px; text-align: left; }
+  .plat span, .plat em { font-size: 14px; } .plat b { font-size: 20px; }
+  .reelscard { max-height: 430px; } .reelscard .scroll { max-height: 370px; overflow-y: auto; } .reelscard .scroll * { font-size: 14px; }
+  .mtiles { grid-template-columns: 1fr 1fr !important; gap: 8px; } .mtiles * { font-size: 14px; } .mtiles b { font-size: 24px; }
+  .strip .card { min-height: 0; } #camps *, #places *, #products *, #goals * { font-size: 14px; } #camps b, #goals b { font-size: 17px; }
+  .fi .tt { font-size: 15px; } .fi .sb, .fi .ago { font-size: 13px; }
+  .board .pair.duo { height: auto !important; min-height: 0; flex: none !important; }
+  .board .pair.duo > .card, .board .colC > .card { height: auto !important; flex: none !important; overflow: hidden; }
+  .board .card.gauge { display: block !important; } .board .card.gauge svg { position: static !important; width: 100%; height: 170px !important; max-width: none; }
+  .board .card.bestad { display: block !important; } .board .card.bestad .big { display: block; font-size: 40px; }
+  .board .colC > .reelscard { height: 420px !important; display: flex !important; flex-direction: column; }
+  .board .colC > .reelscard .scroll { flex: 1 !important; min-height: 0; max-height: none; position: static !important; }
+  #aov { font-size: 29px !important; line-height: 1.2; }
+  .offline { bottom: 80px; font-size: 14px; width: max-content; max-width: 92vw; }
+}
+</style></head>
+<body>
+<canvas id="stars"></canvas>
+<div id="neb"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<div id="scan"></div>
+<div id="flash"></div>
+<canvas id="fx"></canvas>
+
+<div id="app">
+  <header>
+    <div class="live"><b></b>LIVE <span id="shop">SOLARSPROUT</span></div>
+    <div class="spacer"></div>
+    <div id="since">Waiting for the first order…</div>
+    <div id="asof"></div><div id="clock" class="num">--:--:--</div>
+    <button id="snd" title="Sound on/off (S)">🔊</button>
+    <button id="full" title="Open in its own window (F11 = full screen)">⤢</button>
+  </header>
+
+  <div class="board">
+    <!-- money -->
+    <div class="col colA">
+      <div class="card hero">
+        <div class="lab">Sales today</div>
+        <div class="big" id="sales" data-money="0">$0</div>
+        <div class="vs" id="vs">&nbsp;</div>
+      </div>
+      <div class="pair">
+        <div class="card" style="--c:var(--gold)"><div class="lab">Orders</div><div class="big" id="orders" data-int="1">0</div><div class="sub" id="lasthour">&nbsp;</div></div>
+        <div class="card" style="--c:var(--cy)"><div class="lab">Avg order</div><div class="big" id="aov" data-money="0">$0</div><div class="sub" id="kits">&nbsp;</div></div>
+      </div>
+      <div class="pair">
+        <div class="card" id="profitcard" style="--c:var(--good)"><div class="lab">Profit today</div><div class="big" id="profit" data-money="0">$0</div><div class="sub" id="profitsub">&nbsp;</div></div>
+        <div class="card" style="--c:var(--hot)"><div class="lab">Ad spend today</div><div class="big" id="spend" data-money="0">$0</div><div class="sub" id="spendsub">&nbsp;</div></div>
+      </div>
+      <div class="pair duo">
+        <div class="card gauge">
+          <div class="lab">Sales per ad dollar</div>
+          <svg viewBox="0 0 200 118" id="gauge"></svg>
+        </div>
+        <div class="card bestad" id="bestad" style="--c:var(--gold)">
+          <div class="lab"><span id="balab">🏆 Best ad today</span></div>
+          <div class="baname" id="baname">–</div>
+          <div class="big" id="baprofit" data-money="0">$0</div>
+          <div class="bastats" id="bastats"></div>
+        </div>
+      </div>
+      <div class="card" style="--c:var(--gold)" id="monthcard">
+        <div class="lab" id="monthlab">This month</div>
+        <div id="goals"></div>
+      </div>
+    </div>
+
+    <!-- the globe -->
+    <div class="stage">
+      <canvas id="globe"></canvas>
+      <div class="pills" id="pills"></div>
+      <div class="stagelab" id="stagelab"></div>
+      <div class="chips l">
+        <div class="chip"><span>🔁 Returning buyers today</span><b id="c-ret" data-int="1">–</b><small id="c-retof"></small></div>
+        <div class="chip"><span>✉️ Support drafts · 24 h</span><b id="c-sup" data-int="1">–</b></div>
+      </div>
+      <div class="chips r">
+        <div class="chip"><span>💬 Comments on today's Reels</span><small id="c-cmsub"></small><b id="c-cm" data-int="1">–</b></div>
+        <div class="chip"><span>🤝 UGC creators</span><small id="c-crsub"></small><b id="c-cr" data-int="1">–</b></div>
+      </div>
+      <div class="modes" id="modes"><button data-m="today" class="on">Today</button><button data-m="bf">Black Friday</button><button data-m="all">All time</button></div>
+      <div id="banner"><div class="k">NEW ORDER</div><div class="amt num">$0</div><div class="where"></div><div class="what"></div></div>
+    </div>
+
+    <!-- organic -->
+    <div class="col colC">
+      <div class="card ighero" style="--c:var(--vi)">
+        <div class="herotop"><div class="lab" title="Every platform added up"><span id="vlab">All views today</span></div>
+          <div class="vper" id="vper"><button data-p="today">Today</button><button data-p="yesterday">Yesterday</button><button data-p="d7">7 days</button><button data-p="d30">30 days</button></div></div>
+        <div class="vtotal"><b class="huge" id="v-total" data-int="1">–</b><span class="vdelta" id="v-tdl"></span><div class="ivis" id="ivis"></div></div>
+        <div class="plats" id="plats">
+          <div class="plat ig"><i class="pi">◎</i><span>Instagram</span><b id="v-ig" data-int="1">–</b><em id="n-ig"></em></div>
+          <div class="plat fb"><i class="pi">f</i><span>Mysolarsprout</span><b id="v-fb1" data-int="1">–</b><em id="n-fb1"></em></div>
+          <div class="plat fb"><i class="pi">f</i><span>SS Gardening</span><b id="v-fb2" data-int="1">–</b><em id="n-fb2"></em></div>
+          <div class="plat yt"><i class="pi">▶</i><span>YouTube</span><b id="v-yt" data-int="1">–</b><em id="n-yt"></em></div>
+          <div class="plat tt"><i class="pi">♪</i><span>TikTok</span><b id="v-tt" data-int="1">–</b><em id="n-tt"></em></div>
+        </div>
+      </div>
+      <div class="card reelscard" style="--c:var(--cy)"><div class="lab">Most views today <span class="lab2">· any video, any day it went up · every platform</span></div><div class="scroll" id="reels"></div></div>
+      <div class="card" style="--c:var(--hot)"><div class="lab">The video machine</div><div class="mtiles" id="machine"></div></div>
+    </div>
+
+    <!-- live feed -->
+    <div class="card feedcard" style="--c:var(--good)">
+      <div class="lab"><span class="ldot"></span>Live feed <span class="lab2">· orders, posts, comments, support</span></div>
+      <div class="feed" id="feed"></div>
+    </div>
+
+    <!-- bottom strip -->
+    <div class="strip">
+      <div class="card camps"><div class="lab">Profit by campaign · today</div><div id="camps"></div></div>
+      <div class="card places"><div class="lab">Where it's selling · today</div><div id="places"></div></div>
+      <div class="card" style="--c:var(--good)"><div class="lab">Selling today</div><div id="products"></div></div>
+    </div>
+  </div>
+</div>
+<div id="gate">Open Jarvis once from your own link<br>(Desktop, "Jarvis phone link").</div>
+<div id="tabs"><a class="on" href="index.html">Live</a><a href="tools.html">Tools</a></div>
+<div class="offline" id="offline">Can't reach Jarvis. Trying again…</div>
+
+<script>
+const $k = { key: null };
+(function () {
+  const m = location.hash.match(/k=([A-Za-z0-9_-]{40,})/);
+  if (m) { try { localStorage.setItem("jarvis-k", m[1]); } catch (e) {} $k.key = m[1]; }
+  else { try { $k.key = localStorage.getItem("jarvis-k"); } catch (e) {} }
+  if (localStorage.getItem("live-sound") === null) localStorage.setItem("live-sound", "off");   // quiet on a phone until he turns it on
+})();
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function locked(name) {
+  const r = await fetch(name + "?t=" + Math.floor(Date.now() / 20000), { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status);
+  const blob = await r.json(), raw = $k.key.replace(/-/g, "+").replace(/_/g, "/");
+  const k = await crypto.subtle.importKey("raw", b64d(raw + "=".repeat((4 - raw.length % 4) % 4)), "AES-GCM", false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(blob.iv), additionalData: new TextEncoder().encode("jarvis1") }, k, b64d(blob.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+let BUILT = null;
+async function liveNumbers() {
+  if (!$k.key) { document.getElementById("gate").style.display = "flex"; throw new Error("no key"); }
+  const d = await locked("live.json"); BUILT = d.built; return d.live;
+}
+function asOf() {
+  const el = document.getElementById("asof"); if (!el || !BUILT) return;
+  const m = Math.round((Date.now() / 1000 - BUILT) / 60);
+  el.textContent = "Numbers from " + (m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago");
+}
+setInterval(asOf, 5000);
+</script>
+<script src="live-land.js"></script>
+<script>
+"use strict";
+
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const HOME = { lat: 45.48, lon: -75.70 };   // where the money flies from: home
+const NAMES = { US: "United States", AU: "Australia", CA: "Canada", GB: "United Kingdom", NZ: "New Zealand", IE: "Ireland", DE: "Germany", FR: "France", NL: "Netherlands", ES: "Spain", IT: "Italy", ZA: "South Africa", SG: "Singapore", MX: "Mexico" };
+const $ = id => document.getElementById(id);
+let CCY = "USD", D = null, firstLoad = true, seen = new Set(), lastOrderAt = null, lastSales = null, lastIg = null;
+
+/* ---------- formatting + count-up ---------- */
+function money(v, cents) {
+  if (v == null || isNaN(v)) return "–";
+  const neg = v < 0, a = Math.abs(v);
+  const s = a.toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return (neg ? "−$" : "$") + s;
+}
+function countTo(el, to, opts = {}) {
+  if (to == null || isNaN(to)) { el.textContent = "–"; el.dataset.v = ""; return; }
+  const from = parseFloat(el.dataset.v || "0") || 0;
+  const cents = opts.cents, isInt = el.dataset.int;
+  const fmt = v => isInt ? Math.round(v).toLocaleString("en-US") : money(v, cents);
+  el.dataset.v = to;
+  if (REDUCED || Math.abs(to - from) < 0.005) { el.textContent = fmt(to); return; }
+  if (to > from && !firstLoad) { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  const t0 = performance.now(), dur = firstLoad ? 1600 : 1300;
+  (function step(t) {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 4);
+    el.textContent = fmt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+function ago(iso) {
+  if (!iso) return "";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h + " h " + (m ? m + " min " : "") + "ago";
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function place(p) {
+  const bits = [];
+  if (p.city) bits.push(p.city);
+  if (p.region_name && p.region_name !== p.city) bits.push(p.region_name);
+  return bits.join(", ") + (p.country ? "  ·  " + (NAMES[p.country] || p.country) : "");
+}
+
+/* ---------- sound: a synthesised cha-ching (no files) ---------- */
+let soundOn = localStorage.getItem("live-sound") !== "off", AC = null;
+function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } } if (AC && AC.state === "suspended") AC.resume(); return AC; }
+function bell(ac, f, t, len, vol) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = "triangle"; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len + 0.05);
+}
+function chaChing(big) {
+  if (!soundOn) return;
+  const ac = audio(); if (!ac) return;
+  const t = ac.currentTime + 0.02;
+  const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.12, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 3500;
+  const ng = ac.createGain(); ng.gain.value = 0.25; n.buffer = buf; n.connect(hp).connect(ng).connect(ac.destination); n.start(t);
+  bell(ac, 1318.5, t + 0.05, 0.55, 0.22); bell(ac, 1975.5, t + 0.13, 0.9, 0.2); bell(ac, 2637, t + 0.13, 0.7, 0.08);
+  if (big) { bell(ac, 1568, t + 0.35, 1.0, 0.18); bell(ac, 2093, t + 0.48, 1.3, 0.18); bell(ac, 2637, t + 0.6, 1.6, 0.14); }
+}
+function setSound(on) { soundOn = on; localStorage.setItem("live-sound", on ? "on" : "off"); $("snd").textContent = on ? "🔊" : "🔇"; if (on) audio(); }
+$("snd").onclick = () => setSound(!soundOn);
+addEventListener("keydown", e => {
+  if (e.key === "s" || e.key === "S") setSound(!soundOn);
+  if (e.key === "t" || e.key === "T") demoOrder();   // T = a test celebration (nothing is saved or sent)
+});
+addEventListener("pointerdown", () => audio(), { once: true });
+setSound(soundOn);
+
+/* ---------- starfield ---------- */
+const SC = $("stars"), sx = SC.getContext("2d");
+let STARS = [];
+function sizeStars() {
+  const dpr = devicePixelRatio || 1; SC.width = innerWidth * dpr; SC.height = innerHeight * dpr; SC.style.width = innerWidth + "px"; SC.style.height = innerHeight + "px";
+  STARS = Array.from({ length: Math.round(innerWidth * innerHeight / 5200) }, () => ({ x: Math.random() * SC.width, y: Math.random() * SC.height, r: Math.random() * 1.3 * dpr + .2, p: Math.random() * 6.28, s: .3 + Math.random() * 1.2 }));
+}
+
+/* ---------- confetti + rising dollar signs ---------- */
+const FX = $("fx"), fx = FX.getContext("2d");
+let PARTS = [];
+function sizeFx() { const dpr = devicePixelRatio || 1; FX.width = innerWidth * dpr; FX.height = innerHeight * dpr; FX.style.width = innerWidth + "px"; FX.style.height = innerHeight + "px"; }
+function confetti(x, y, n, gold) {
+  if (REDUCED) return;
+  const dpr = devicePixelRatio || 1, cols = gold ? ["#ffd76a", "#ffe9a8", "#ffb84a", "#fff"] : ["#2cf5a0", "#3fd8ff", "#ffd76a", "#a98dff", "#ff6b9a", "#fff"];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (4 + Math.random() * 11) * dpr;
+    PARTS.push({ kind: "c", x: x * dpr, y: y * dpr, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 7 * dpr, w: (5 + Math.random() * 7) * dpr, h: (3 + Math.random() * 5) * dpr,
+      rot: Math.random() * 6, vr: (Math.random() - .5) * .4, col: cols[i % cols.length], life: 1, decay: .006 + Math.random() * .008 });
+  }
+}
+function dollars(x, y, n) {
+  if (REDUCED) return;
+  const dpr = devicePixelRatio || 1;
+  for (let i = 0; i < n; i++) PARTS.push({ kind: "d", x: (x + (Math.random() - .5) * 60) * dpr, y: y * dpr, vx: (Math.random() - .5) * 1.2 * dpr, vy: -(1.2 + Math.random() * 2.2) * dpr,
+    size: (16 + Math.random() * 18) * dpr, life: 1, decay: .008 + Math.random() * .006, delay: i * 4 });
+}
+function drawFx() {
+  fx.clearRect(0, 0, FX.width, FX.height);
+  const dpr = devicePixelRatio || 1;
+  PARTS = PARTS.filter(p => p.life > 0);
+  for (const p of PARTS) {
+    if (p.delay > 0) { p.delay--; continue; }
+    if (p.kind === "c") {
+      p.vy += .32 * dpr; p.vx *= .985; p.vy *= .985; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= p.decay;
+      fx.save(); fx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.4)); fx.translate(p.x, p.y); fx.rotate(p.rot);
+      fx.fillStyle = p.col; fx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.rot * 2))); fx.restore();
+    } else {
+      p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+      fx.save(); fx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.5)); fx.font = `700 ${p.size}px Bahnschrift, Segoe UI, sans-serif`;
+      fx.fillStyle = "#ffd76a"; fx.shadowColor = "rgba(255,215,106,.9)"; fx.shadowBlur = 14 * dpr; fx.fillText("$", p.x, p.y); fx.restore();
+    }
+  }
+}
+
+/* ---------- the globe ---------- */
+const GC = $("globe"), g = GC.getContext("2d");
+const RAD = Math.PI / 180;
+const LAND = [];
+for (let i = 0; i < (window.LIVE_LAND || []).length; i += 2) {
+  const la = LIVE_LAND[i] / 10 * RAD, lo = LIVE_LAND[i + 1] / 10 * RAD;
+  LAND.push([Math.sin(la), Math.cos(la), lo]);
+}
+const G = { lon0: -40, lat0: 18, tLon: null, tLat: null, hold: 0, w: 0, h: 0, R: 0, cx: 0, cy: 0, dpr: 1 };
+let POINTS = [], ARCS = [], RINGS = [], FOCUS = null;
+/* drag the globe (2026-12-07, his ask) + zoom and a smooth glide (2026-12-08, his ask: "zoom in on the actual globe" and
+   "when I grab the globe, it doesn't automatically stop ... a little bit of motion that continues going and then stops").
+   Wheel or pinch zooms (0.75x to 4x), double-click goes back to normal. Letting go mid-swipe keeps it turning with the
+   swipe's speed and slows it down softly; then it eases back into the slow spin. Left zoomed for 90 s, it eases back out. */
+Object.assign(G, { drag: null, vx: 0, vy: 0, zoom: 1, tZoom: 1, base: 0, idle: 0, trail: [], ptrs: new Map(), pinch: null, letGo: 0 });
+const touched = () => { G.idle = performance.now(); };
+GC.addEventListener("pointerdown", e => {
+  G.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); touched();
+  try { GC.setPointerCapture(e.pointerId); } catch (_) {}
+  if (G.ptrs.size === 2) {   // two fingers: pinch to zoom
+    const [p1, p2] = [...G.ptrs.values()]; G.pinch = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, z: G.tZoom }; G.drag = null; return;
+  }
+  G.drag = { x: e.clientX, y: e.clientY }; G.tLon = null; G.vx = G.vy = 0; G.trail = [];
+  GC.classList.add("dragging");
+});
+GC.addEventListener("pointermove", e => {
+  if (!G.ptrs.has(e.pointerId)) return;
+  G.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); touched();
+  if (G.pinch && G.ptrs.size >= 2) {
+    const [p1, p2] = [...G.ptrs.values()];
+    G.tZoom = Math.max(0.75, Math.min(4, G.pinch.z * Math.hypot(p1.x - p2.x, p1.y - p2.y) / G.pinch.d)); return;
+  }
+  if (!G.drag) return;
+  const k = 180 / Math.PI / Math.max(40, G.R / G.dpr), now = performance.now();
+  const dx = e.clientX - G.drag.x, dy = e.clientY - G.drag.y;
+  G.lon0 -= dx * k; G.lat0 = Math.max(-75, Math.min(75, G.lat0 + dy * k));
+  G.trail.push({ t: now, lon: -dx * k, lat: dy * k });
+  while (G.trail.length && now - G.trail[0].t > 110) G.trail.shift();   // the speed of the last ~0.1 s of the swipe
+  G.drag = { x: e.clientX, y: e.clientY };
+});
+function endDrag(e) {
+  if (e && e.pointerId != null) G.ptrs.delete(e.pointerId);
+  if (G.pinch) { if (G.ptrs.size < 2) G.pinch = null; return; }
+  if (!G.drag) return;
+  const now = performance.now(), T = G.trail.filter(s => now - s.t < 110);
+  if (T.length) {
+    const span = Math.max(16, now - T[0].t + 8) / 1000;
+    G.vx = T.reduce((a, s) => a + s.lon, 0) / span; G.vy = T.reduce((a, s) => a + s.lat, 0) / span;
+  } else G.vx = G.vy = 0;   // he stopped before letting go: it stays where he put it
+  const cap = 320 / G.zoom;
+  G.vx = Math.max(-cap, Math.min(cap, G.vx)); G.vy = Math.max(-cap, Math.min(cap, G.vy));
+  G.drag = null; G.letGo = now; G.coast = true; touched(); GC.classList.remove("dragging");
+}
+GC.addEventListener("pointerup", endDrag); GC.addEventListener("pointercancel", endDrag); GC.addEventListener("lostpointercapture", endDrag);
+GC.addEventListener("wheel", e => {
+  e.preventDefault(); touched();
+  G.tZoom = Math.max(0.75, Math.min(4, G.tZoom * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))));
+}, { passive: false });
+GC.addEventListener("dblclick", () => { G.tZoom = 1; touched(); });
+function sizeGlobe() {
+  const r = GC.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  GC.width = Math.max(10, r.width * dpr); GC.height = Math.max(10, r.height * dpr);
+  G.w = GC.width; G.h = GC.height; G.dpr = dpr; G.base = Math.min(G.w, G.h) * 0.43; G.R = G.base * G.zoom; G.cx = G.w / 2; G.cy = G.h * 0.53;
+}
+function proj(latDeg, lonDeg, alt = 0) {
+  const la = latDeg * RAD, dl = (lonDeg - G.lon0) * RAD, l0 = G.lat0 * RAD;
+  const cl = Math.cos(la), x = cl * Math.sin(dl), y = Math.cos(l0) * Math.sin(la) - Math.sin(l0) * cl * Math.cos(dl);
+  const z = Math.sin(l0) * Math.sin(la) + Math.cos(l0) * cl * Math.cos(dl);
+  const k = 1 + alt;
+  const vis = z > 0 || (k * Math.sqrt(Math.max(0, x * x + y * y)) > 1.0);
+  return { x: G.cx + G.R * k * x, y: G.cy - G.R * k * y, z, vis };
+}
+function vec(lat, lon) { const la = lat * RAD, lo = lon * RAD; return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]; }
+function slerp(a, b, t) {
+  const d = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])), w = Math.acos(d);
+  if (w < 1e-6) return a;
+  const s = Math.sin(w), ka = Math.sin((1 - t) * w) / s, kb = Math.sin(t * w) / s;
+  return [a[0] * ka + b[0] * kb, a[1] * ka + b[1] * kb, a[2] * ka + b[2] * kb];
+}
+function ll(v) { return [Math.asin(Math.max(-1, Math.min(1, v[2]))) / RAD, Math.atan2(v[1], v[0]) / RAD]; }
+function addArc(p, delay = 0) {
+  if (p.lat == null) return;
+  const a = vec(HOME.lat, HOME.lon), b = vec(p.lat, p.lon);
+  const ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  const pts = []; for (let i = 0; i <= 64; i++) { const t = i / 64; pts.push([...ll(slerp(a, b, t)), Math.sin(Math.PI * t) * (0.08 + ang * 0.16)]); }
+  ARCS.push({ pts, born: performance.now() + delay, dur: 1500 + ang * 500, p });
+}
+function ring(p, delay = 0, big = false) { if (p.lat != null) RINGS.push({ p, born: performance.now() + delay, big }); }
+function focusOn(p) {
+  if (p.lat == null) return;
+  G.tLon = p.lon; G.tLat = Math.max(-35, Math.min(50, p.lat * 0.7)); G.hold = performance.now() + 9000; FOCUS = { p, until: performance.now() + 9000 };
+}
+function angDiff(a, b) { let d = (b - a) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
+let lastT = performance.now();
+function drawGlobe(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  // zoom: eases to where the wheel/pinch put it; back to normal after 90 s untouched
+  if (G.tZoom !== 1 && t - G.idle > 90000 && !G.drag) G.tZoom = 1;
+  G.zoom += (G.tZoom - G.zoom) * Math.min(1, dt * 9);
+  G.R = G.base * G.zoom; G.cy = G.h * (0.53 - 0.03 * Math.min(1, Math.max(0, G.zoom - 1)));
+  if (G.drag || G.pinch) {
+    // held by his mouse/fingers: the pointer moves it
+  } else if (G.tLon != null) {
+    G.lon0 += angDiff(G.lon0, G.tLon) * Math.min(1, dt * 2.2);
+    G.lat0 += (G.tLat - G.lat0) * Math.min(1, dt * 2.2);
+    G.vx = G.vy = 0;
+    if (t > G.hold) { G.tLon = null; }
+  } else {
+    // one motion: the swipe's speed fades out softly (like a coasting wheel), then the slow spin fades back in
+    if (G.coast && t - G.letGo > 1400 && Math.abs(G.vx) < 3 && Math.abs(G.vy) < 3) G.coast = false;
+    const coasting = G.coast;
+    const spin = REDUCED ? 0 : 7 / Math.sqrt(G.zoom);   // a slow spin: US and Australia come round in about a minute
+    const tx = coasting ? 0 : spin, k = coasting ? 2.1 : 0.55;
+    G.vx += (tx - G.vx) * (1 - Math.exp(-dt * k));
+    G.vy += (0 - G.vy) * (1 - Math.exp(-dt * 2.1));
+    G.lon0 += G.vx * dt; G.lat0 = Math.max(-75, Math.min(75, G.lat0 + G.vy * dt));
+    if (!coasting) G.lat0 += (14 - G.lat0) * Math.min(1, dt * .25);
+  }
+  const { R, cx, cy, dpr } = G;
+  g.clearRect(0, 0, G.w, G.h);
+  // atmosphere
+  let grd = g.createRadialGradient(cx, cy, R * .92, cx, cy, R * 1.28);
+  grd.addColorStop(0, "rgba(63,216,255,.35)"); grd.addColorStop(.35, "rgba(63,216,255,.10)"); grd.addColorStop(1, "rgba(63,216,255,0)");
+  g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R * 1.28, 0, 7); g.fill();
+  // body
+  grd = g.createRadialGradient(cx - R * .35, cy - R * .4, R * .1, cx, cy, R);
+  grd.addColorStop(0, "#0f2c4c"); grd.addColorStop(.65, "#071a30"); grd.addColorStop(1, "#030c18");
+  g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  // graticule: a few faint latitude rings
+  g.strokeStyle = "rgba(120,200,255,.07)"; g.lineWidth = 1 * dpr;
+  for (let la = -60; la <= 60; la += 30) { g.beginPath(); let on = false; for (let lo = -180; lo <= 180; lo += 4) { const q = proj(la, lo); if (q.z > 0) { on ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); on = true; } else on = false; } g.stroke(); }
+  for (let lo = -180; lo < 180; lo += 30) { g.beginPath(); let on = false; for (let la = -80; la <= 80; la += 4) { const q = proj(la, lo); if (q.z > 0) { on ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); on = true; } else on = false; } g.stroke(); }
+  // land dots
+  const l0 = G.lat0 * RAD, s0 = Math.sin(l0), c0 = Math.cos(l0), lon0 = G.lon0 * RAD;
+  const ds = Math.max(1.4, R / 210);
+  for (let i = 0; i < LAND.length; i++) {
+    const [sl, cl, lo] = LAND[i], dl = lo - lon0, cd = Math.cos(dl);
+    const z = s0 * sl + c0 * cl * cd; if (z <= 0) continue;
+    const x = cl * Math.sin(dl), y = c0 * sl - s0 * cl * cd;
+    g.fillStyle = `rgba(${90 + 80 * z | 0},${200 + 40 * z | 0},255,${0.18 + 0.7 * z})`;
+    const s = ds * (0.6 + 0.6 * z);
+    g.fillRect(cx + R * x - s / 2, cy - R * y - s / 2, s, s);
+  }
+  // rim light
+  g.strokeStyle = "rgba(140,225,255,.5)"; g.lineWidth = 1.5 * dpr; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
+  // home
+  const hq = proj(HOME.lat, HOME.lon);
+  if (hq.z > 0) { g.fillStyle = "#a98dff"; g.shadowColor = "#a98dff"; g.shadowBlur = 14 * dpr; g.beginPath(); g.arc(hq.x, hq.y, 4 * dpr, 0, 7); g.fill(); g.shadowBlur = 0; }
+  // orders
+  const now = performance.now();
+  if (MAP.mode !== "today") drawMap(now, cx, cy, R, dpr);
+  else POINTS.forEach((p, i) => {
+    if (p.lat == null) return;
+    const q = proj(p.lat, p.lon); if (q.z <= 0) return;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 600 + i * 1.7);
+    if (p.today) {
+      const r0 = (3.2 + 1.6 * pulse) * dpr * (0.7 + 0.5 * q.z);
+      g.fillStyle = "rgba(44,245,160,.18)"; g.beginPath(); g.arc(q.x, q.y, r0 * 3.2, 0, 7); g.fill();
+      g.fillStyle = "#c9ffe9"; g.shadowColor = "#2cf5a0"; g.shadowBlur = 16 * dpr; g.beginPath(); g.arc(q.x, q.y, r0, 0, 7); g.fill(); g.shadowBlur = 0;
+      // a little light column
+      g.strokeStyle = `rgba(44,245,160,${0.25 + 0.3 * pulse})`; g.lineWidth = 1.5 * dpr; g.beginPath(); g.moveTo(q.x, q.y); const top = proj(p.lat, p.lon, 0.07 + p.total / 4000); g.lineTo(top.x, top.y); g.stroke();
+    } else {
+      g.fillStyle = `rgba(63,216,255,${0.35 + 0.25 * q.z})`; g.beginPath(); g.arc(q.x, q.y, 2.2 * dpr, 0, 7); g.fill();
+    }
+  });
+  // rings (new order shockwaves)
+  RINGS = RINGS.filter(r => now - r.born < (r.big ? 3200 : 2200));
+  for (const r of RINGS) {
+    const k = (now - r.born) / (r.big ? 3200 : 2200); if (k < 0) continue;
+    const q = proj(r.p.lat, r.p.lon); if (q.z <= 0) continue;
+    for (let j = 0; j < (r.big ? 3 : 1); j++) {
+      const kk = Math.max(0, k - j * 0.18); if (kk <= 0) continue;
+      g.strokeStyle = `rgba(44,245,160,${(1 - kk) * 0.9})`; g.lineWidth = (3 - 2 * kk) * dpr; g.beginPath(); g.arc(q.x, q.y, kk * R * (r.big ? 0.32 : 0.16), 0, 7); g.stroke();
+    }
+  }
+  // arcs from home
+  ARCS = ARCS.filter(a => now - a.born < a.dur + 5000);
+  for (const a of ARCS) {
+    const k = (now - a.born) / a.dur; if (k < 0) continue;
+    const head = Math.min(1, k), fade = k > 1 ? Math.max(0, 1 - (k - 1) * a.dur / 5000) : 1;
+    const n = Math.floor(head * (a.pts.length - 1));
+    g.lineWidth = 2.4 * dpr; g.lineCap = "round";
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const [la, lo, al] = a.pts[i], q = proj(la, lo, al);
+      if (prev && q.vis && prev.vis) { g.strokeStyle = `rgba(255,215,106,${fade * (0.25 + 0.75 * i / Math.max(1, n))})`; g.beginPath(); g.moveTo(prev.x, prev.y); g.lineTo(q.x, q.y); g.stroke(); }
+      prev = q;
+    }
+    if (k < 1 && prev && prev.vis) { g.fillStyle = "#fff6d0"; g.shadowColor = "#ffd76a"; g.shadowBlur = 22 * dpr; g.beginPath(); g.arc(prev.x, prev.y, 4.5 * dpr, 0, 7); g.fill(); g.shadowBlur = 0; }
+  }
+  // label on the focused order
+  if (FOCUS && now < FOCUS.until) {
+    const q = proj(FOCUS.p.lat, FOCUS.p.lon);
+    if (q.z > 0.15) {
+      const txt = (FOCUS.p.city || FOCUS.p.region_name || FOCUS.p.country) + "  " + money(FOCUS.p.total, true);
+      g.font = `600 ${15 * dpr}px Bahnschrift, Segoe UI, sans-serif`;
+      const w = g.measureText(txt).width + 22 * dpr, x = q.x + 16 * dpr, y = q.y - 34 * dpr;
+      g.fillStyle = "rgba(6,22,20,.85)"; g.strokeStyle = "rgba(44,245,160,.8)"; g.lineWidth = 1.2 * dpr;
+      g.beginPath(); g.roundRect ? g.roundRect(x, y, w, 30 * dpr, 15 * dpr) : g.rect(x, y, w, 30 * dpr); g.fill(); g.stroke();
+      g.strokeStyle = "rgba(44,245,160,.8)"; g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(x, y + 15 * dpr); g.stroke();
+      g.fillStyle = "#eafff6"; g.fillText(txt, x + 11 * dpr, y + 20 * dpr);
+    }
+  }
+}
+function globeToScreen(p) {
+  const q = proj(p.lat, p.lon), r = GC.getBoundingClientRect();
+  return { x: r.left + q.x / G.dpr, y: r.top + q.y / G.dpr, vis: q.z > 0 };
+}
+
+/* ---------- one animation loop for everything ---------- */
+function frame(t) {
+  const dpr = devicePixelRatio || 1;
+  sx.clearRect(0, 0, SC.width, SC.height);
+  for (const s of STARS) { const a = 0.35 + 0.35 * Math.sin(t / 1000 * s.s + s.p); sx.fillStyle = `rgba(200,230,255,${a})`; sx.fillRect(s.x, s.y, s.r, s.r); }
+  if (PG === "sales") drawGlobe(t); else lastT = t;
+  drawFx();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- celebrations ---------- */
+let bannerTimer = null;
+function banner(kind, amount, where, what) {
+  const b = $("banner");
+  b.classList.toggle("milestone", kind !== "order");
+  b.querySelector(".k").textContent = { milestone: "NEW HIGH TODAY", views: "INSTAGRAM VIEWS TODAY" }[kind] || "NEW ORDER";
+  b.querySelector(".amt").textContent = kind === "views" ? Math.round(amount).toLocaleString("en-US") : money(amount, kind !== "milestone");
+  b.querySelector(".where").textContent = where || "";
+  b.querySelector(".what").textContent = what || "";
+  b.classList.remove("on"); void b.offsetWidth; b.classList.add("on");
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove("on"), kind === "order" ? 6500 : 7000);
+}
+function flash() { const f = $("flash"); f.classList.add("on"); setTimeout(() => f.classList.remove("on"), 500); }
+function celebrate(p) {
+  if (MAP.mode !== "today") setMode("today");
+  toSales();
+  focusOn(p); addArc(p); ring(p, 900, true);
+  banner("order", p.total, place(p), (p.items || []).join("  +  "));
+  flash(); chaChing(p.total >= 200);
+  setTimeout(() => { const s = globeToScreen(p); const r = $("banner").getBoundingClientRect();
+    confetti(r.left + r.width / 2, r.top + r.height * 0.6, p.total >= 200 ? 220 : 140);
+    if (s.vis) dollars(s.x, s.y, 9); }, 1300);
+}
+function viewsMilestone(v) {
+  toSales();
+  banner("views", v, "views today on every platform. They're watching!", "");
+  chaChing(false); flash();
+  for (let i = 0; i < 3; i++) setTimeout(() => confetti(innerWidth * (0.3 + 0.2 * i), innerHeight * 0.35, 100, true), i * 240);
+}
+function milestone(v) {
+  setTimeout(() => {
+    toSales();
+    banner("milestone", v, "in sales today. Keep it coming!", "");
+    chaChing(true); flash();
+    for (let i = 0; i < 4; i++) setTimeout(() => confetti(innerWidth * (0.2 + 0.2 * i), innerHeight * 0.35, 120, true), i * 220);
+  }, 7200);
+}
+let demoN = 0;
+function demoOrder() {   // a preview of the celebration (T key). Nothing is saved, nothing is sent.
+  const spots = [{ lat: 33.45, lon: -112.07, city: "Phoenix", region_name: "Arizona", country: "US" }, { lat: -33.87, lon: 151.21, city: "Sydney", region_name: "New South Wales", country: "AU" },
+    { lat: 30.27, lon: -97.74, city: "Austin", region_name: "Texas", country: "US" }, { lat: -31.95, lon: 115.86, city: "Perth", region_name: "Western Australia", country: "AU" }];
+  const s = spots[demoN++ % spots.length];
+  celebrate({ ...s, total: 172.75, today: true, items: ["Test celebration (not a real order)"] });
+}
+
+/* ---------- every order ever / Black Friday on the globe (2026-12-08, his ask) ----------
+   The buttons under the globe switch it. The orders light up in the order they came in (a replay of about 15 s, the
+   date running at the top right), then stay lit. Back to Today after 3 minutes, or at once when a new order comes in. */
+const MAP = { mode: "today", data: null, got: 0, start: 0, dur: 15000, pts: [], t0: 0, t1: 1, since: 0 };
+async function setMode(m) {
+  if (m !== "today" && (!MAP.data || Date.now() - MAP.got > 300000)) {
+    try {
+      MAP.data = await locked("map.json"); MAP.got = Date.now();
+    } catch (_) { return; }
+  }
+  MAP.mode = m; MAP.since = performance.now();
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  if (m === "today") { if (D) render(D); return; }
+  const all = MAP.data.points || [], bf = MAP.data.bf || {};
+  MAP.pts = m === "bf" ? all.filter(p => p[2] >= bf.from && p[2] < bf.to) : all;
+  MAP.t0 = m === "bf" ? bf.from : (MAP.pts[0] || [0, 0, 0])[2];
+  MAP.t1 = m === "bf" ? bf.to : Date.now() / 1000;
+  MAP.dur = m === "bf" ? 14000 : 16000; MAP.start = performance.now() + 400;
+  MAP.sales = MAP.pts.reduce((a, p) => a + (p[3] || 0), 0);
+  $("pills").innerHTML = "";
+  if (m === "bf") { G.tLon = -96; G.tLat = 30; G.hold = performance.now() + 5000; }
+  mapLabel();
+}
+document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.m)));
+function mapLabel() {
+  if (MAP.mode === "today") return;
+  const k = Math.max(0, Math.min(1, (performance.now() - MAP.start) / MAP.dur));
+  const at = new Date((MAP.t0 + (MAP.t1 - MAP.t0) * k) * 1000);
+  const shown = MAP.pts.filter(p => p[2] <= MAP.t0 + (MAP.t1 - MAP.t0) * k).length;
+  const when = MAP.mode === "bf" ? at.toLocaleString("en-US", { weekday: "short", hour: "numeric" }) : at.toLocaleString("en-US", { month: "short", year: "numeric" });
+  const title = MAP.mode === "bf" ? esc((MAP.data.bf || {}).label || "Black Friday") : "orders all time";
+  $("stagelab").innerHTML = MAP.mode === "bf"
+    ? `<b>${num(shown)}</b> orders · ${money(MAP.sales)}<br>${title}${k < 1 ? ` · <span class="rp">${when}</span>` : ""}`
+    : `<b>${num(shown)}</b> ${title}<br>${k < 1 ? `<span class="rp">${when}</span>` : "every order since " + new Date(MAP.t0 * 1000).toLocaleString("en-US", { month: "short", year: "numeric" })}`;
+}
+setInterval(() => { if (MAP.mode !== "today") { mapLabel(); if (performance.now() - MAP.since > 180000) setMode("today"); } }, 250);
+function drawMap(now, cx, cy, R, dpr) {
+  const k = Math.max(0, Math.min(1, (now - MAP.start) / MAP.dur)), tNow = MAP.t0 + (MAP.t1 - MAP.t0) * k;
+  const span = Math.max(1, MAP.t1 - MAP.t0), bfm = MAP.mode === "bf", recent = Date.now() / 1000 - 30 * 86400;
+  const l0 = G.lat0 * RAD, s0 = Math.sin(l0), c0 = Math.cos(l0), lon0 = G.lon0 * RAD, zs = Math.sqrt(G.zoom);
+  g.globalCompositeOperation = "lighter";
+  for (const p of MAP.pts) {
+    if (p[2] > tNow) break;
+    const la = p[0] * RAD, dl = p[1] * RAD - lon0, sl = Math.sin(la), cl = Math.cos(la), cd = Math.cos(dl);
+    const z = s0 * sl + c0 * cl * cd; if (z <= 0) continue;
+    const x = cx + R * cl * Math.sin(dl), y = cy - R * (c0 * sl - s0 * cl * cd);
+    const age = (tNow - p[2]) / span * MAP.dur;   // ms since it lit up in the replay
+    const flash = k < 1 && age < 700 ? 1 - age / 700 : 0;
+    const col = bfm ? "255,200,90" : p[2] >= recent ? "44,245,160" : "63,216,255";
+    const r = (bfm ? 2.6 : 1.7) * dpr * zs * (0.6 + 0.5 * z);
+    g.fillStyle = `rgba(${col},${(bfm ? .16 : .09) + .35 * flash})`; g.beginPath(); g.arc(x, y, r * (3 + 5 * flash), 0, 7); g.fill();
+    g.fillStyle = `rgba(${col},${0.55 + 0.4 * z})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  g.globalCompositeOperation = "source-over";
+}
+
+/* ---------- panels ---------- */
+function gauge(mer, be) {
+  const max = 5, cl = v => Math.max(0, Math.min(max, v || 0)), A = v => Math.PI * (1 - cl(v) / max);
+  const P = (v, r) => [100 + r * Math.cos(A(v)), 104 - r * Math.sin(A(v))];
+  const arc = (v0, v1, r) => { const [x0, y0] = P(v0, r), [x1, y1] = P(v1, r); return `M${x0},${y0} A${r},${r} 0 0 1 ${x1},${y1}`; };
+  const good = mer != null && be != null && mer >= be;
+  const [kx, ky] = P(mer, 80), [bx0, by0] = P(be, 66), [bx1, by1] = P(be, 94);
+  $("gauge").innerHTML = `
+    <defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#ff5b77"/><stop offset=".45" stop-color="#ffd76a"/><stop offset="1" stop-color="#2cf5a0"/></linearGradient></defs>
+    <path d="${arc(0, max, 80)}" stroke="rgba(255,255,255,.08)" stroke-width="16" fill="none" stroke-linecap="round"/>
+    <path d="${arc(0, Math.max(0.01, mer || 0), 80)}" stroke="url(#gg)" stroke-width="16" fill="none" stroke-linecap="round" style="filter:drop-shadow(0 0 6px rgba(44,245,160,.5))"/>
+    ${be ? `<line x1="${bx0}" y1="${by0}" x2="${bx1}" y2="${by1}" stroke="#fff" stroke-width="2.4" stroke-dasharray="3 2"/>` : ""}
+    <circle cx="${kx}" cy="${ky}" r="9" fill="#fff" style="filter:drop-shadow(0 0 8px ${good ? "#2cf5a0" : "#ff5b77"})"/>
+    <text x="100" y="92" text-anchor="middle" font-family="Bahnschrift, Segoe UI" font-weight="700" font-size="40" fill="${good ? "#2cf5a0" : "#ff5b77"}">${mer != null ? mer.toFixed(2) : "–"}</text>
+    <text x="100" y="114" text-anchor="middle" font-family="Segoe UI" font-size="12" fill="#d2e1f2">${be ? "break-even " + be.toFixed(2) + (good ? " · making money" : " · under it") : ""}</text>`;
+}
+function hoursChart(L) {
+  const svg = $("hours"), r = svg.getBoundingClientRect(), W = Math.max(100, r.width), H = Math.max(60, r.height);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const T = L.hours.today, Y = L.hours.yesterday, now = L.hour, max = Math.max(50, ...T, ...Y) * 1.12;
+  const bw = W / 24, base = H - 18, sc = v => (v / max) * (base - 6);
+  let h = "";
+  for (let i = 0; i < 24; i++) {
+    const v = T[i], x = i * bw + bw * .14, w = bw * .72, y = base - sc(v);
+    const cur = i === now, past = i < now;
+    if (v > 0 || cur) h += `<rect x="${x}" y="${cur && v === 0 ? base - 3 : y}" width="${w}" height="${cur && v === 0 ? 3 : sc(v)}" rx="${Math.min(5, w / 3)}" fill="${cur ? "url(#hn)" : "url(#hb)"}" ${cur ? 'class="nowbar"' : ""} opacity="${past || cur ? 1 : .4}"/>`;
+    if (i % 3 === 0) h += `<text x="${i * bw + bw / 2}" y="${H - 3}" text-anchor="middle" font-size="12" fill="#7d93ad" font-family="Segoe UI">${i === 0 ? "12a" : i < 12 ? i + "a" : i === 12 ? "12p" : (i - 12) + "p"}</text>`;
+  }
+  const line = Y.map((v, i) => `${i ? "L" : "M"}${i * bw + bw / 2},${base - sc(v)}`).join("");
+  svg.innerHTML = `<defs><linearGradient id="hb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fd8ff"/><stop offset="1" stop-color="rgba(63,216,255,.15)"/></linearGradient>
+    <linearGradient id="hn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2cf5a0"/><stop offset="1" stop-color="rgba(44,245,160,.2)"/></linearGradient></defs>
+    <style>.nowbar{animation:nb 1.4s ease-in-out infinite}@keyframes nb{50%{opacity:.55}}</style>
+    ${h}<path d="${line}" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2" stroke-dasharray="4 4"/>`;
+}
+function camps(m) {
+  const el = $("camps");
+  if (!m || !m.rows) { el.innerHTML = `<div class="empty">No numbers yet today.</div>`; return; }
+  const ads = m.rows.filter(r => r.kind === "ad").map(r => ({ n: r.label, p: r.profit || 0, sub: r.orders }));
+  const free = m.rows.filter(r => r.kind === "free").reduce((s, r) => s + (r.profit || 0), 0);
+  const rows = ads.sort((a, b) => b.p - a.p);
+  if (m.rows.some(r => r.kind === "free")) rows.push({ n: "Free orders (no ad)", p: free });
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.p)));
+  const show = rows.slice(0, 4), rest = rows.slice(4);
+  if (rest.length) show.push({ n: `${rest.length} more`, p: rest.reduce((s, r) => s + r.p, 0) });
+  el.innerHTML = show.map(r => {
+    const w = Math.abs(r.p) / mx * 50, pos = r.p >= 0;
+    return `<div class="camp"><div class="n">${esc(r.n)}</div><div class="p ${pos ? "up" : "down"}">${money(r.p)}</div>
+      <div class="track"><i style="left:${pos ? 50 : 50 - w}%;width:${w}%;background:${pos ? "linear-gradient(90deg,rgba(44,245,160,.4),#2cf5a0)" : "linear-gradient(90deg,#ff5b77,rgba(255,91,119,.4))"}"></i></div></div>`;
+  }).join("") + `<div class="camp total"><div class="n">All of it</div><div class="p ${(m.net_profit || 0) >= 0 ? "up" : "down"}">${money(m.net_profit)}</div></div>`;
+}
+let prevPlaces = "";
+function places(L) {
+  const el = $("places");
+  if (!L.regions.length) { el.innerHTML = `<div class="empty">The first order of the day will show here.</div>`; return; }
+  const top = L.regions[0] ? L.regions[0].country + L.regions[0].region : "";
+  el.innerHTML = L.regions.slice(0, 5).map((r, i) => `<div class="place${i === 0 && top !== prevPlaces && prevPlaces ? " new" : ""}"><span class="r">${i + 1}</span>
+    <span class="n">${esc(r.name)}<span class="c">${esc(r.country)}</span></span><span class="o">${r.orders}</span></div>`).join("");
+  prevPlaces = top;
+}
+function goals(d) {
+  const m = d.month || {}, el = $("goals"), now = new Date();
+  $("monthlab").textContent = now.toLocaleString("en-US", { month: "long" }) + " profit";
+  let h = "";
+  if (m.so_far != null) {
+    const target = m.forecast_profit || 0, share = target > 0 ? Math.max(0, Math.min(1, m.so_far / target)) : 0;
+    h += `<div class="goal"><div class="row"><span>So far</span><b class="${m.so_far >= 0 ? "up" : "down"}">${money(m.so_far)}</b></div>
+      <div class="bar"><i style="width:${share * 100}%"></i></div>
+      <div class="row" style="margin-top:.35rem"><span>On pace for</span><b>${money(m.forecast_profit)}</b></div></div>`;
+  }
+  const gl = ((d.glance || {}).goals || []).filter(x => !x.done).slice(0, 1);  // one goal: the dial needs the room
+  for (const x of gl) {
+    const val = x.unit === "pct" ? (x.now * 100).toFixed(1) + "%" : x.unit === "money" ? money(x.now) : Math.round(x.now).toLocaleString();
+    const tgt = x.unit === "pct" ? (x.target * 100).toFixed(0) + "%" : x.unit === "money" ? money(x.target) : Math.round(x.target).toLocaleString();
+    h += `<div class="goal"><div class="row"><span>${esc(x.title)}</span><b>${val} <span style="color:var(--faint);font-size:1.1rem">/ ${tgt}</span></b></div>
+      <div class="bar"><i style="width:${Math.max(2, Math.min(100, (x.share || 0) * 100))}%"></i></div></div>`;
+  }
+  el.innerHTML = h || `<div class="empty">No goals set.</div>`;
+}
+let tickSig = "";
+function ticker(d) {
+  const items = ((d.feed || {}).items || []).slice(0, 18);
+  const sig = items.map(i => i.id || i.title).join("|");
+  if (sig === tickSig) return; tickSig = sig;
+  const tr = $("tick");
+  tr.innerHTML = items.map(i => `<span class="it ${i.kind === "sale" && i.tone === "good" ? "sale" : i.tone === "bad" ? "bad" : i.kind}">${i.kind === "sale" ? "💰 " : i.kind === "post" ? "🎬 " : i.kind === "comment" ? "💬 " : "• "}${esc(i.title)}<span class="ago">${i.at ? ago(new Date(i.at * 1000).toISOString()) : ""}</span></span>`).join("");
+  tr.style.animation = "none"; void tr.offsetWidth;
+  const w = tr.scrollWidth; tr.style.animation = `tk ${Math.max(40, w / 70)}s linear infinite`;
+}
+const st = document.createElement("style"); st.textContent = "@keyframes tk { from { transform: translateX(0); } to { transform: translateX(-100%); } }"; document.head.appendChild(st);
+
+/* ---------- one page (2026-12-07): the rest of the business next to the money ---------- */
+const PG = "sales";
+function toSales() {}   // one page now: the globe is always on screen
+if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+
+
+function num(v) { return v == null || isNaN(v) ? "–" : Math.round(v).toLocaleString("en-US"); }
+function sig(el, html) { if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; } }   // rebuild only when it changed
+
+function renderChips(d) {
+  const P = d.pulse || {}, O = P.organic || {}, L = d.live || {}, cm = P.comments || {}, K = P.creators;
+  countTo($("c-ret"), L.returning);
+  $("c-retof").textContent = L.orders ? `of ${L.orders} orders` : "";
+  countTo($("c-sup"), (P.support || {}).drafts_24h);
+  const onReels = (O.reels_today || []).reduce((s, r) => s + (r.comments || 0), 0);
+  countTo($("c-cm"), Math.max(onReels, cm.today || 0));
+  $("c-cmsub").textContent = cm.answered || cm.removed ? `${num(cm.answered)} answered · ${num(cm.removed)} hidden` : "";
+  countTo($("c-cr"), K ? K.total : null);
+  $("c-crsub").textContent = K ? (K.todo ? `${K.todo} to follow up` : K.orders ? `${K.orders} code sales` : "") : "";
+}
+const PNAME = { instagram: "IG", facebook: "FB", youtube: "YT", tiktok: "TT" };
+// 2026-12-11: views by period (views.py). Today = vs yesterday by the same hour; the rest = vs the same length before.
+const VLAB = { today: "All views today", yesterday: "All views yesterday", d7: "All views · 7 days", d30: "All views · 30 days" };
+const VVS = { today: "vs yesterday so far", yesterday: "vs the day before", d7: "vs the 7 days before", d30: "vs the 30 days before" };
+const VNAME = { ig: "Instagram", fb1: "Mysolarsprout", fb2: "SS Gardening", yt: "YouTube", tt: "TikTok" };
+let vper = localStorage.getItem("live-vper") || "today", lastLiveD = null;
+if (!VLAB[vper]) vper = "today";
+{ const qv = new URLSearchParams(location.search).get("views"); if (VLAB[qv]) vper = qv; }   // ?views=d7 opens on that period
+$("vper").addEventListener("click", e => {
+  const b = e.target.closest("button[data-p]"); if (!b || b.dataset.p === vper) return;
+  vper = b.dataset.p; localStorage.setItem("live-vper", vper);
+  if (lastLiveD) renderOrganic(lastLiveD);
+});
+function pctTxt(p) { const a = Math.abs(p); return (a < 10 ? a.toFixed(1).replace(/\.0$/, "") : Math.round(a).toLocaleString("en-US")) + "%"; }
+function dlHtml(p) {
+  if (p == null) return `<i class="dl flat">—</i>`;
+  if (p === 0) return `<i class="dl flat">• 0%</i>`;
+  return `<i class="dl ${p > 0 ? "up" : "down"}">${p > 0 ? "▲" : "▼"} ${pctTxt(p)}</i>`;
+}
+function shortDay(iso) { const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
+function renderOrganic(d) {
+  lastLiveD = d;
+  const P = d.pulse || {}, O = P.organic || {}, F = P.platforms || {}, FB = F.facebook || {};
+  const T = F.tiktok || {};
+  const PER = F.periods && !F.periods.error ? F.periods[vper] : null, C = (PER || {}).cards || {};
+  const today = vper === "today" || !PER;
+  const vals = PER ? { ig: (C.ig || {}).views, fb1: (C.fb1 || {}).views, fb2: (C.fb2 || {}).views, yt: (C.yt || {}).views, tt: T.connected && C.tt ? C.tt.views : null }
+    : { ig: (F.instagram || {}).views, fb1: (FB.Mysolarsprout || {}).views, fb2: (FB["SolarSprout Gardening"] || {}).views, yt: (F.youtube || {}).views, tt: T.connected ? T.views : null };
+  const posts = { ig: (F.instagram || {}).posts, fb1: (FB.Mysolarsprout || {}).posts, fb2: (FB["SolarSprout Gardening"] || {}).posts, yt: (F.youtube || {}).posts, tt: T.posts };
+  const lead = Object.keys(vals).reduce((a, k) => (vals[k] || 0) > (vals[a] || 0) ? k : a, "ig");
+  $("vlab").textContent = VLAB[vper];
+  document.querySelectorAll("#vper button").forEach(b => b.classList.toggle("on", b.dataset.p === vper));
+  for (const k of Object.keys(vals)) {
+    const el = $("v-" + k), c = C[k] || {}, len = vals[k] == null ? 1 : Math.round(vals[k]).toLocaleString("en-US").length;
+    el.classList.toggle("long", len > 6 && len <= 8); el.classList.toggle("longer", len > 8);
+    countTo(el, vals[k]);
+    let note;
+    if (k === "tt" && !T.connected) note = "reading…";
+    else if (!PER) note = posts[k] ? `${posts[k]} new today` : "none new today";
+    else if (c.partial) note = `${dlHtml(null)}counted from ${shortDay(c.partial)}`;
+    else if (today) note = dlHtml(c.pct) + (posts[k] ? `${posts[k]} new today` : "none new today");
+    else note = dlHtml(c.pct) + (c.prev != null ? `was ${num(c.prev)}` : "no earlier numbers");
+    const n = $("n-" + k);
+    if (n.dataset.sig !== note) { n.dataset.sig = note; n.innerHTML = note; }
+    n.title = PER && !c.partial ? VVS[vper] : "";
+    el.closest(".plat").classList.toggle("lead", k === lead && (vals[k] || 0) > 0);
+  }
+  // the one big number = the five cards added up (exactly what's on them)
+  const total = Object.values(vals).reduce((s, v) => s + (v || 0), 0);
+  countTo($("v-total"), PER || F.total != null ? total : null);
+  let td = "";
+  if (PER && PER.total_pct != null) {
+    const shown = Object.keys(vals).filter(k => vals[k] != null);
+    const out = shown.filter(k => !(PER.like_for_like || []).includes(k)).map(k => VNAME[k]);
+    const p = PER.total_pct;
+    td = `<span class="vdelta ${p > 0 ? "up" : p < 0 ? "down" : "flat"}">${p > 0 ? "▲" : p < 0 ? "▼" : "•"} ${pctTxt(p)}<small>${VVS[vper]}${out.length ? " · not counting " + out.join(", ") : ""}</small></span>`;
+  }
+  const tdl = $("v-tdl");
+  if (tdl.dataset.sig !== td) { tdl.dataset.sig = td; tdl.innerHTML = td; }
+  $("ivis").innerHTML = today && (O.profile_visits_today != null || O.link_clicks_today != null)
+    ? `👤 <b>${num(O.profile_visits_today)}</b> profile visits &nbsp; 🔗 <b>${num(O.link_clicks_today)}</b> link taps` : "";
+  const WHO = r => r.platform === "facebook" ? esc(r.account) : r.platform === "youtube" ? "YouTube" : r.platform === "tiktok" ? "TikTok" : "Instagram";
+  const rows = (F.top || []).slice(0, 10), mx = Math.max(1, ...rows.map(r => r.today || 0));
+  $("reels").classList.toggle("tight", rows.length > 5);
+  sig($("reels"), rows.length ? rows.map((r, i) => `<a class="reel r-${r.platform}${i === 0 ? " best" : ""}" href="${esc(r.link)}" target="_blank" rel="noopener">
+      <div class="rt"><span class="pt ${r.platform}">${PNAME[r.platform] || "?"}</span>${i === 0 ? "👑 " : ""}${esc(r.title)}</div><div class="rv">+${num(r.today)}</div>
+      <div class="rbar"><i style="width:${Math.max(2, (r.today || 0) / mx * 100)}%"></i></div>
+      <div class="rm">${WHO(r)} · ${r.new ? "posted today" : "posted " + ago(r.at)} · ${num(r.views)} views all time</div></a>`).join("")
+    : `<div class="empty">No views counted yet today.</div>`);
+  const M = P.maker || {}, Q = {}; (P.queues || []).forEach(q => Q[q.label] = q.count);
+  sig($("machine"), `<div class="mtile hot"><span>Made today</span><b>${num(M.videos)}</b></div>
+    <div class="mtile"><span>US waiting</span><b>${num(Q.US)}</b></div><div class="mtile"><span>AU waiting</span><b>${num(Q.AU)}</b></div>
+    <div class="mtile"><span>Tree waiting</span><b>${num(Q.Tree)}</b></div><div class="mtile"><span>To check</span><b>${num(Q["To check"])}</b></div>`);
+}
+function renderBestAd(d) {
+  const B = d.best_ad, el = $("bestad");
+  el.classList.toggle("none", !B);
+  if (!B) { $("baname").textContent = "No ad has made a sale yet today"; countTo($("baprofit"), null); $("bastats").innerHTML = ""; $("balab").textContent = "🏆 Best ad today"; return; }
+  $("balab").textContent = B.day === "today" ? "🏆 Best ad today" : "🏆 Best ad yesterday";
+  $("baname").textContent = B.name || "–"; $("baname").title = B.campaign || "";
+  countTo($("baprofit"), B.profit);
+  $("bastats").innerHTML = `<b>${num(B.orders)}</b> order${Math.round(B.orders) === 1 ? "" : "s"} · <b>${money(B.sales)}</b><br><b>${money(B.spend)}</b> spent · <b>${B.roas != null ? B.roas.toFixed(1) + "x" : "–"}</b>`;
+}
+function renderProducts(L) {
+  const pr = L.products || [], pm = Math.max(1, ...pr.map(x => x.qty));
+  sig($("products"), pr.length ? pr.map(x => `<div class="prod"><div class="rt">${esc(x.title)}</div><div class="rv">${x.qty}</div>
+      <div class="rbar"><i style="width:${x.qty / pm * 100}%"></i></div></div>`).join("") : `<div class="empty">The first order of the day will show here.</div>`);
+}
+/* the live feed: today's orders straight from Shopify + posts, comments and support from the feed (no system checks) */
+const feedSeen = new Set();
+function renderFeed(d) {
+  const L = d.live || {}, items = [];
+  (L.points || []).filter(p => p.today).forEach(p => items.push({ id: "o" + p.id, t: new Date(p.at).getTime(), cls: "sale", ic: "💰",
+    tt: `New order <b>${money(p.total, true)}</b> · ${esc(place(p))}`, sb: (p.items || []).join("  +  ") }));
+  const IC = { comment: "💬", post: "🎬", support: "✉️" };
+  ((d.feed || {}).items || []).forEach(i => {
+    if (i.kind === "system" || (i.kind === "sale" && i.tone !== "bad")) return;   // orders come from Shopify above; refunds stay
+    items.push({ id: "f" + i.id, t: (i.at || 0) * 1000, cls: i.tone === "bad" ? "bad" : i.kind, ic: i.kind === "sale" ? "↩️" : IC[i.kind] || "•",
+      tt: esc(i.title || ""), sb: esc(i.sub || "") });
+  });
+  items.sort((a, b) => b.t - a.t);
+  const show = items.slice(0, 30);
+  const html = show.map(i => `<div class="fi ${i.cls}${!firstLoad && !feedSeen.has(i.id) ? " fresh" : ""}"><div class="ic">${i.ic}</div>
+      <div class="tt">${i.tt}</div><div class="sb">${i.t ? ago(new Date(i.t).toISOString()) : ""}${i.sb ? " · " + i.sb : ""}</div></div>`).join("");
+  show.forEach(i => feedSeen.add(i.id));
+  sig($("feed"), html || `<div class="empty">Quiet so far today.</div>`);
+}
+
+/* ---------- render a fresh read ---------- */
+function render(d) {
+  D = d; CCY = d.currency || "USD";
+  const L = d.live || {}, T = d.today || {};
+  if (d.shop) $("shop").textContent = String(d.shop).toUpperCase();
+  countTo($("sales"), L.sales);
+  if (L.change != null) {
+    const up = L.change >= 0;
+    $("vs").innerHTML = `<b class="${up ? "up" : "down"}">${up ? "▲" : "▼"} ${Math.abs(L.change * 100).toFixed(0)}%</b> vs this time yesterday (${money(L.yesterday_same_time.sales)})`;
+  } else $("vs").textContent = L.yesterday_full ? `Yesterday: ${money(L.yesterday_full.sales)}` : "";
+  countTo($("orders"), L.orders);
+  $("lasthour").textContent = L.last_hour ? `${L.last_hour} in the last hour 🔥` : `${L.yesterday_same_time ? L.yesterday_same_time.orders : 0} by now yesterday`;
+  countTo($("aov"), L.aov, { cents: true });
+  $("kits").textContent = L.kits ? `${L.kits} kit${L.kits === 1 ? "" : "s"} sold` : " ";
+  countTo($("profit"), T.net_profit);
+  const pos = (T.net_profit || 0) >= 0;
+  $("profit").style.background = pos ? "linear-gradient(180deg,#fff,#b8ffe3)" : "linear-gradient(180deg,#fff,#ffc2cd)";
+  $("profit").style.webkitBackgroundClip = "text"; $("profit").style.backgroundClip = "text"; $("profit").style.color = "transparent";
+  $("profitcard").style.setProperty("--c", pos ? "var(--good)" : "var(--bad)");
+  document.body.classList.toggle("loss", !pos);
+  $("profitsub").textContent = d.yesterday && d.yesterday.net_profit != null ? `Yesterday ${money(d.yesterday.net_profit)}` : " ";
+  countTo($("spend"), T.ad_spend);
+  $("spendsub").textContent = d.yesterday && d.yesterday.ad_spend != null ? `Yesterday ${money(d.yesterday.ad_spend)}` : " ";
+  gauge(T.mer, T.be_roas);
+  goals(d); camps((d.money || {}).today); places(L); renderProducts(L); renderFeed(d);
+  // the globe pills
+  if (MAP.mode === "today") $("pills").innerHTML = (L.countries || []).slice(0, 4).map(c => `<span class="pill">${esc(NAMES[c.country] || c.country)}<b>${c.orders}</b></span>`).join("");
+  const yes = (L.points || []).filter(p => !p.today).length;
+  if (MAP.mode === "today") $("stagelab").innerHTML = `<b>${(L.points || []).filter(p => p.today).length}</b> today &nbsp;·&nbsp; ${yes} yesterday<br>${L.source && L.source.error ? "Shopify didn't answer, showing the last read" : ""}`;
+  // orders: new ones get the full celebration, the first load gets a quiet replay
+  const pts = L.points || [];
+  POINTS = pts;
+  const fresh = pts.filter(p => !seen.has(p.id));
+  pts.forEach(p => seen.add(p.id));
+  if (firstLoad) {
+    pts.filter(p => p.today).slice(-6).forEach((p, i) => { addArc(p, 600 + i * 900); ring(p, 900 + i * 900); });
+  } else {
+    fresh.filter(p => p.today).forEach((p, i) => setTimeout(() => celebrate(p), i * 7500));
+  }
+  lastOrderAt = L.last_order_at;
+  // a new high: every $1,000 of sales today
+  if (lastSales != null && L.sales != null && Math.floor(L.sales / 1000) > Math.floor(lastSales / 1000) && L.sales >= 1000) milestone(Math.floor(L.sales / 1000) * 1000);
+  lastSales = L.sales;
+  // everything else
+  renderChips(d); renderOrganic(d); renderBestAd(d);
+  // a views milestone: every 10,000 views today across all platforms (was Instagram every 5,000 until 12-08)
+  const PF = (d.pulse || {}).platforms || {};
+  const igv = PF.periods && PF.periods.today ? PF.periods.today.total : PF.total;   // 12-11: the same total the hero shows on Today
+  if (lastIg != null && igv != null && Math.floor(igv / 10000) > Math.floor(lastIg / 10000) && igv >= 10000) viewsMilestone(Math.floor(igv / 10000) * 10000);
+  if (igv != null) lastIg = igv;
+  firstLoad = false;
+}
+
+/* ---------- clock + "last order" ---------- */
+setInterval(() => {
+  $("clock").textContent = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  $("since").innerHTML = lastOrderAt ? `Last order <b>${ago(lastOrderAt)}</b>` : "Waiting for the first order…";
+}, 1000);
+
+/* ---------- polling ---------- */
+let fails = 0;
+async function poll() {
+  try {
+    const d = await liveNumbers(); asOf();
+    if (d.error) throw new Error(d.error);
+    fails = 0; $("offline").style.display = "none";
+    render(d);
+  } catch (e) {
+    if (++fails > 1) $("offline").style.display = "block";
+  }
+}
+function resize() { sizeStars(); sizeFx(); sizeGlobe(); }
+addEventListener("resize", resize);
+resize(); requestAnimationFrame(frame);
+poll(); setInterval(() => { if (!document.hidden) poll(); }, 45000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+</script>
+</body>
+</html>
