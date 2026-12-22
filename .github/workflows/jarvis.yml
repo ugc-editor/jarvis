@@ -1,0 +1,64 @@
+# Jarvis page, cloud half. Lives in the public page repo ugc-editor/jarvis (copied there by the PC from
+# ugc-editor/cloud/jarvis_site_workflow.yml). Public repo = free, unlimited minutes. It refreshes the locked page
+# while the PC is off; when the PC is on it stops at once. Only scrambled data is ever written; the log stays quiet.
+name: Jarvis page
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even while the PC is on (a test)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jarvis
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q cryptography==44.0.0
+      - name: Refresh the page
+        env:
+          JARVIS_FORCE: ${{ inputs.force }}
+          JARVIS_KEY: ${{ secrets.JARVIS_KEY }}
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python jarvis_cloud.py
+
+  # 2026-12-13: GitHub's own timer started the Watch job (payout watch + health sweep) about twice a day instead of every
+  # 2 hours. This job runs every hour on his cron-job.org timer, so it wakes Watch when its last run is 1 h 50 or older.
+  wake-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Wake the Watch job when it is late
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          last=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?per_page=1" --jq '.workflow_runs[0].created_at' || true)
+          age=$(( $(date +%s) - $(date -d "${last:-2000-01-01}" +%s) ))
+          if [ "$age" -ge 6600 ]; then gh workflow run watch.yml -R "$REPO" && echo "watch: started"; else echo "watch: on time"; fi || true
