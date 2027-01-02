@@ -1,0 +1,318 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>UGC maker</title><style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f4ef; --surface: #ffffff; --raised: #f2f2ee; --sunk: #ebe9e3;
+    --ink: #111411; --muted: #4f554e; --faint: #757b72;
+    --line: #e7e6e0; --line-strong: #d8d7cf;
+    --accent: #2f7d4f; --accent-ink: #ffffff; --accent-soft: #e7f1ea; --accent-line: #b9d9c6;
+    --cut: #c4553c; --cut-soft: #f2dcd5;
+    --warn: #a86a12; --warn-soft: #f6ead2;
+    --radius: 16px; --radius-sm: 10px; --radius-lg: 22px;
+    --shadow: 0 1px 2px rgba(18, 20, 18, .04), 0 10px 30px -12px rgba(18, 20, 18, .14);
+    --shadow-lift: 0 2px 6px rgba(18, 20, 18, .06), 0 18px 44px -16px rgba(18, 20, 18, .22);
+    --scrim: rgba(22, 25, 22, .42);
+    --ease: cubic-bezier(.22, .61, .36, 1);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #101210; --surface: #181b18; --raised: #1f231f; --sunk: #141714;
+    --ink: #f2f4f0; --muted: #b9bfb6; --faint: #8f968c;
+    --line: #262b26; --line-strong: #363c36;
+    --accent: #5cb87e; --accent-ink: #0d1710; --accent-soft: #17261c; --accent-line: #2c4a36;
+    --cut: #e1755c; --cut-soft: #3a211a;
+    --warn: #e0a54a; --warn-soft: #33270f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 34px -14px rgba(0, 0, 0, .7);
+    --shadow-lift: 0 2px 8px rgba(0, 0, 0, .55), 0 22px 50px -18px rgba(0, 0, 0, .8);
+    --scrim: rgba(6, 8, 6, .62);
+  }
+
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 0 90px}header{display:flex;align-items:center;gap:12px;padding:14px 16px 4px}header .logo{font-weight:650;font-size:18px}#asofm{margin-left:auto;color:var(--muted);font-size:13.5px}nav{display:flex;gap:6px;padding:8px 14px}nav button{flex:1;padding:10px;border:1px solid var(--line-strong);border-radius:10px;background:none;color:var(--muted);font:600 15px/1 inherit}nav .on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
+.work.home-view{overflow:visible!important}#home [data-view2]:not([data-view2=next]),#home [data-use]{display:none!important}#home input,#home textarea,#home select{font-size:16px!important}
+#tabs{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:45;display:flex;gap:4px;padding:5px;border-radius:99px;background:rgba(10,20,36,.92);border:1px solid rgba(120,200,255,.3)}#tabs a{padding:10px 20px;border-radius:99px;color:#a7bbd2;font:600 16px/1 system-ui;text-decoration:none}#tabs .on{background:var(--accent);color:var(--accent-ink)}
+</style></head><body><header><div class="logo">UGC maker</div><span id="asofm"></span></header><nav><button data-v="home" onclick="showView('home')">Home</button><button data-v="next" onclick="showView('next')">Make next</button></nav><p id="gate2" hidden style="padding:30px 18px">Open Jarvis once from your own link, then come back to this tab.</p><div id="work" class="work"></div><div id="tabs"><a href="index.html">Live</a><a href="tools.html">Tools</a><a class="on" href="maker.html">Maker</a></div>
+<script>
+const $k = { key: null };
+(function () {
+  const m = location.hash.match(/k=([A-Za-z0-9_-]{40,})/);
+  if (m) { try { localStorage.setItem("jarvis-k", m[1]); } catch (e) {} $k.key = m[1]; }
+  else { try { $k.key = localStorage.getItem("jarvis-k"); } catch (e) {} }
+  if (localStorage.getItem("live-sound") === null) localStorage.setItem("live-sound", "off");   // quiet on a phone until he turns it on
+})();
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const FRESH = {};   // 2026-12-20: numbers fresh from the relay, newer than the site's copy
+async function locked(name) {
+  let blob = FRESH[name];
+  if (!blob) {
+    const r = await fetch(name + "?t=" + Math.floor(Date.now() / 20000), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    blob = await r.json();
+  }
+  const raw = $k.key.replace(/-/g, "+").replace(/_/g, "/");
+  const k = await crypto.subtle.importKey("raw", b64d(raw + "=".repeat((4 - raw.length % 4) % 4)), "AES-GCM", false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(blob.iv), additionalData: new TextEncoder().encode("jarvis1") }, k, b64d(blob.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+let BUILT = null;
+async function liveNumbers() {
+  if (!$k.key) { document.getElementById("gate").style.display = "flex"; throw new Error("no key"); }
+  const d = await locked("live.json"); BUILT = d.built;
+  if (d.wake && d.wake.bus && d.wake.topic) { WAKE = d.wake; try { localStorage.setItem("jarvis-wake", JSON.stringify(d.wake)); } catch (e) {} }
+  return d.live;
+}
+function asOf() {
+  const el = document.getElementById("asof"); if (!el || !BUILT) return;
+  const m = Math.round((Date.now() / 1000 - BUILT) / 60);
+  const t = "Numbers from " + (m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago");
+  el.textContent = UPDATING > Date.now() ? "Updating… (" + t.toLowerCase() + ")" : t;
+}
+// 2026-12-20 his ask: the numbers update when he opens Jarvis (not on a timer), quickly and free. Opening says
+// "I'm open" on his relay; the PC (or, when it's off, the free online job) works the numbers out and puts them back
+// on the relay, read here every 3 seconds until they come.
+let WAKE = null, UPDATING = 0;
+try { WAKE = JSON.parse(localStorage.getItem("jarvis-wake") || "null"); } catch (e) {}
+async function wake() {
+  if (!WAKE || !$k.key) return;
+  const last = +(localStorage.getItem("jarvis-woke") || 0);
+  if (Date.now() - last < 60000) return;
+  localStorage.setItem("jarvis-woke", String(Date.now()));
+  const since = Math.floor(Date.now() / 1000) - 2;
+  let cloud = false;
+  try {
+    const r = await fetch(WAKE.bus + "/" + WAKE.topic + "-open", { method: "POST", body: "open" });
+    const j = await r.json(); cloud = !!j.cloud && !j.pc;
+  } catch (e) {}
+  const until = Date.now() + (cloud ? 7 : 3) * 60000; UPDATING = until; asOf();
+  const tick = async () => {
+    if (Date.now() > until) { UPDATING = 0; asOf(); return; }
+    try {
+      const r = await fetch(WAKE.bus + "/" + WAKE.topic + "-live/json?poll=1&since=" + since, { cache: "no-store" });
+      const lines = (await r.text()).trim().split("\n").filter(Boolean);
+      if (lines.length) {
+        const m = JSON.parse(JSON.parse(lines[lines.length - 1]).message);
+        if (m.live) FRESH["live.json"] = m.live;
+        if (m.map) { FRESH["map.json"] = m.map; try { MAP.got = 0; } catch (e) {} }
+        UPDATING = 0; poll(); return;
+      }
+    } catch (e) {}
+    setTimeout(tick, 3000);
+  };
+  setTimeout(tick, 2500);
+}
+setInterval(asOf, 5000);
+</script>
+<script>// The home page (press the logo) and the "Make next" tab: the feedback loop, 2026-12-26. Data: /api/loop (loop_home.py). It only suggests and keeps score.
+(() => {
+const css = document.createElement("style");
+css.textContent = `
+.work.home-view > :not(#home) { display: none !important; } .work.home-view { display: block; overflow: auto; } body.home-on main > :not(#work) { display: none; } body.home-on main { grid-template-columns: minmax(0, 1fr); }
+.logo { cursor: pointer; }
+#home { max-width: 1180px; margin: 0 auto; padding: 30px 28px 80px; color: var(--ink); font-size: 15px; line-height: 1.45; }
+#home h2 { font-size: 27px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 4px; text-wrap: balance; } #home .m { color: var(--muted); }
+#home button { font: inherit; color: inherit; cursor: pointer; }
+.lp { position: relative; margin: 26px 0 0; padding-right: 74px; } .lp svg.back { position: absolute; right: 0; top: 0; width: 74px; height: 100%; overflow: visible; }
+.lp .backt { position: absolute; right: -4px; top: 50%; writing-mode: vertical-rl; white-space: nowrap; transform: translateY(-50%); color: var(--accent); font-weight: 600; font-size: 13.5px; background: var(--bg); padding: 10px 0; }
+.st { margin: 0 auto 7px; } .st > button { display: grid; grid-template-columns: 34px 160px 124px minmax(0, 1fr); gap: 16px; align-items: center; width: 100%; min-height: 66px; text-align: left; border: 0; padding: 9px 20px; border-radius: 13px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s; }
+.st > button:hover, .st.on > button { box-shadow: 0 0 0 1.5px var(--accent); } .st i.n { font-style: normal; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.st b.t { font-size: 16.5px; font-weight: 620; } .st strong { font-size: 24px; font-weight: 620; font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; } .st .say { min-width: 0; }
+.in { padding: 16px 6px 22px; } .in table { width: 100%; border-collapse: collapse; } .in th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13.5px; } .in td, .in th { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; } .in .r { text-align: right; font-variant-numeric: tabular-nums; }
+.good { color: var(--accent); font-weight: 600; } .bad { color: var(--cut); font-weight: 600; } .hm small, .in small { color: var(--muted); display: block; font-size: 13px; }
+.go { border: 1px solid var(--line-strong) !important; background: var(--surface); border-radius: 9px; padding: 7px 14px; font-weight: 550 !important; } .go:hover { border-color: var(--accent) !important; } .go.p { background: var(--accent); color: var(--accent-ink) !important; border-color: var(--accent) !important; } .go:disabled { opacity: .5; cursor: default; }
+.rw { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.seg2 { display: inline-flex; background: var(--sunk); border-radius: 9px; padding: 3px; margin-bottom: 10px; } .seg2 button { border: 0; background: none; padding: 5px 13px; border-radius: 7px; color: var(--muted); } .seg2 .on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.idea { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px 44px; padding: 26px 0; border-bottom: 1px solid var(--line-strong); } #home .idea { border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background: none; } .idea h3 { grid-column: 1 / -1; font-size: 21px; font-weight: 640; margin: 0; letter-spacing: -.01em; } .idea h3 span { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 9px; letter-spacing: 0; }
+.idea blockquote { margin: 6px 0 0; font-size: 18px; line-height: 1.5; padding-left: 15px; border-left: 3px solid var(--accent); } .idea dl { margin: 6px 0 0; display: grid; gap: 9px; } .idea dt { font-weight: 600; font-size: 13.5px; } .idea dd { margin: 0; } .idea ul { margin: 0; padding-left: 18px; } .idea .rw { grid-column: 1 / -1; }
+#home input, #home textarea, #home select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 11px; max-width: 100%; }
+.exr { cursor: pointer; } .exr:hover td { background: var(--raised); }
+.trk { overflow-x: auto; margin: 8px 0 0; } .trk svg { display: block; width: 100%; min-width: 700px; } .trk text { fill: var(--ink); font-size: 14px; font-family: inherit; } .trk .q { fill: var(--muted); font-size: 13px; }
+#home h3.sec { font-size: 21px; font-weight: 640; margin: 50px 0 4px; letter-spacing: -.01em; } .top1 { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
+.ring { position: relative; height: 520px; margin: 18px 0 6px; } .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; } .flow { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 1 11; animation: flw 1.6s linear infinite; } @keyframes flw { to { stroke-dashoffset: -24; } } @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+.mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; display: grid; gap: 3px; } .mid strong { font-size: 62px; line-height: 1; font-weight: 660; letter-spacing: -.035em; } .mid b { font-size: 17px; font-weight: 550; }
+.nd { position: absolute; width: 300px; background: var(--surface); border: 1px solid var(--line) !important; border-radius: 18px; padding: 17px 20px 18px; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 2px 11px; text-align: left; align-items: center; } .nd i { font-style: normal; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 650; } .nd b { font-size: 16px; font-weight: 550; color: var(--muted); } .nd strong { grid-column: 1 / -1; font-size: 22px; line-height: 1.22; font-weight: 640; letter-spacing: -.015em; margin-top: 7px; } .nd span { grid-column: 1 / -1; color: var(--muted); }
+.n1 { left: calc(50% - 150px); top: 0; } .n2 { right: 0; top: 182px; } .n3 { left: calc(50% - 150px); bottom: 0; } .n4 { left: 0; top: 182px; } button.nd:hover { border-color: var(--accent) !important; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 38px; margin-top: 38px; } .three h3 { font-size: 21px; font-weight: 640; margin: 0; padding-bottom: 10px; border-bottom: 2px solid currentColor; } .three ul { list-style: none; margin: 0; padding: 0; } .three li { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 3px; } .three li b { font-size: 17px; font-weight: 620; } .three q { font-size: 16px; }
+.nums { margin-top: 50px; } .nums summary { cursor: pointer; font-size: 17px; font-weight: 600; color: var(--accent); }
+.tiph { position: fixed; z-index: 60; pointer-events: none; background: var(--ink); color: var(--bg); padding: 9px 13px; border-radius: 9px; font-size: 13.5px; max-width: 320px; line-height: 1.4; display: none; }
+.dayr { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 20px; padding: 12px 0; border-bottom: 1px solid var(--line); } .dayr > b { font-weight: 620; } .dayr p { margin: 0 0 4px; } .dayr details { margin-top: 4px; color: var(--muted); font-size: 14px; } .dayr summary { cursor: pointer; }
+.ready { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 44px; margin-top: 12px; } .ready h4 { margin: 0 0 4px; font-size: 16px; } .ready section > div { display: grid; grid-template-columns: 44px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .ready .ch { font-size: 23px; font-weight: 700; line-height: 1.1; } @media (max-width: 760px) { .ready { grid-template-columns: 1fr; } }
+.wins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 14px; } .wins div { display: grid; gap: 4px; align-content: start; font-size: 14px; } .wins img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 12px; background: var(--line); } .wins p { margin: 6px 0 0; font-weight: 600; line-height: 1.35; } @media (max-width: 760px) { .wins { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 42%; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 8px; } .wins div { scroll-snap-align: start; } }
+.adv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; margin-top: 12px; align-items: start; } .advl { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.grow { background: var(--accent); color: var(--accent-ink); border-radius: 22px; padding: 30px 34px 26px; margin: 22px 0 6px; } #home .grow .m2 { opacity: .82; } .grow a { color: inherit; }
+.gtop { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px 44px; align-items: center; } .gbig { font-size: 84px; line-height: .95; font-weight: 700; letter-spacing: -.045em; white-space: nowrap; } .gtop p { margin: 10px 0 0; font-size: 17px; line-height: 1.35; max-width: 26ch; }
+.gdots { display: grid; grid-template-columns: repeat(15, 13px); gap: 6px; margin-top: 18px; } .gdots a { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity: .55; } .gdots a.y { background: currentColor; opacity: 1; }
+.grow svg { display: block; width: 100%; overflow: visible; } .grow svg text { fill: currentColor; font: 500 14px/1 inherit; font-family: inherit; } .grow svg .big { font-size: 17px; font-weight: 650; } .grow svg .dim { opacity: .78; }
+.gfoot { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 26px 40px; margin-top: 26px; padding-top: 22px; border-top: 1px solid color-mix(in srgb, currentColor 28%, transparent); } .gfoot h4 { margin: 0 0 2px; font-size: 15px; font-weight: 550; opacity: .85; } .gfoot strong { font-size: 31px; font-weight: 680; letter-spacing: -.03em; line-height: 1.1; } .gfoot p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.4; } .gfoot ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 9px; font-size: 14.5px; line-height: 1.4; } .gfoot li b { font-weight: 650; margin-right: 7px; }
+@media (max-width: 900px) { .gtop, .gfoot { grid-template-columns: minmax(0, 1fr); } .grow { padding: 24px 20px; } .gbig { font-size: 68px; } .gchart { overflow-x: auto; } .gchart svg { min-width: 560px; } }
+@media (max-width: 760px) { .top1 { display: grid; } .ring { height: auto; display: grid; gap: 30px; } .ring svg { display: none; } .nd { position: relative; inset: auto; width: 100%; } .nd:not(.n4)::after { content: "\\2193"; position: absolute; left: 50%; bottom: -29px; color: var(--accent); font-size: 21px; } .n4::after { content: "\\21BB  and again from the top"; grid-column: 1 / -1; color: var(--accent); margin-top: 6px; } .mid { position: static; transform: none; order: -1; } .three { grid-template-columns: minmax(0, 1fr); gap: 30px; } .dayr { grid-template-columns: minmax(0, 1fr); } .adv { grid-template-columns: minmax(0, 1fr); } header .views { overflow-x: auto; max-width: 100vw; scrollbar-width: none; } header .views [data-view="home"] { display: none; } #home { padding: 18px 14px 60px; } #home h2 { font-size: 22px; } .lp { padding-right: 0; } .lp svg.back, .lp .backt { display: none; } .st { width: 100% !important; } .st > button { grid-template-columns: 30px minmax(0, 1fr) auto; padding: 11px 13px; gap: 11px; } .st .say { grid-column: 2 / -1; } .st strong { grid-row: 1; grid-column: 3; font-size: 20px; } .idea { grid-template-columns: minmax(0, 1fr); } .in .o { display: none; } }`;
+document.head.append(css);
+const work = document.querySelector("#work"), box = document.createElement("div"); box.id = "home"; box.hidden = true; work.append(box);
+const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])), usd = n => "$" + Math.round(n || 0).toLocaleString("en-US"), x2 = n => n == null ? "none" : n.toFixed(2), nf = n => n == null ? "?" : Math.round(n).toLocaleString("en-US");
+const G = { Rips: "US", Australia: "Australia", Mini: "Mini", Retargeting: "Retargeting" }, W = { "Kit US": "Rips", "Kit Australia": "Australia", Mini: "Mini" };
+let D = null, mode = "", open = "", mk = localStorage.getItem("loop-mk") || "Rips", row = "", timer = 0;
+const post = (u, b = {}) => fetch("/api/loop/" + u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => ({ error: "The app didn't answer." }));
+const seg = list => `<div class="seg2">${list.map(k => `<button data-mk="${k}" class="${k === mk ? "on" : ""}">${G[k]}</button>`).join("")}</div>`;
+const COL = { earning: "good", "strong start": "good", losing: "bad", "weak start": "bad" }, cap = s => s[0].toUpperCase() + s.slice(1);
+
+const inside = {
+  top() { const t = D.top; return `<p>${t.new == null ? "No numbers yet." : `After 24 hours your new top funnel videos have <b>${nf(t.new)}</b> views on average. Your usual videos of the same days have <b>${nf(t.usual)}</b>. ${t.ready ? "" : `That is ${t.n[0]} against ${t.n[1]} videos, so still early.`}`}</p><p class="m">${nf(t.waiting)} more are made and wait. Views only say if people stop and watch, not if they buy.</p><div class="rw"><button class="go p" data-view2="tof">Scroll the top funnel ads</button></div>`; },
+  next() { return `<p>${D.ideas.filter(i => i.state === "idea").length ? "Each idea says which ad it comes from, what to film and what we expect." : "No ideas yet."}</p><div class="rw"><button class="go p" data-view2="next">Open Make next</button></div>`; },
+  maker() { const m = D.maker; return `<p><b>${nf(m.us)}</b> American and <b>${nf(m.au)}</b> Australian videos wait to be posted, <b>${nf(m.check)}</b> files wait for your review.</p><div class="rw"><button class="go p" data-view2="videos">Open the video maker</button></div>`; },
+  score() { const l = D.wait.filter(c => c.group === mk); return `${seg(["Rips", "Australia", "Mini"])}<table><tr><th>Waiting to be an ad</th><th class="o">What counts for or against it</th><th class="r">Out of 100</th></tr>${l.slice(0, 14).map(c => `<tr><td><b>${h(c.said.split(/(?<=[.?!])\s/)[0].slice(0, 110))}</b><small>${c.picked ? h(c.name) + ", in your ad folder, " : ""}${Math.round(c.len)} seconds</small></td><td class="o">${[...c.why.map(w => `<div><span class="${w.good ? "good" : "bad"}">${w.good ? "+" : "\u2212"}</span> ${h(w.say)}: ${w.won} of ${w.of} paid</div>`), ...c.note.map(n => `<div>${h(n)}</div>`)].join("") || '<span class="m">Nothing either way</span>'}</td><td class="r"><b>${c.chance ?? "?"}</b></td></tr>`).join("") || '<tr><td colspan="3" class="m">Nothing waits here.</td></tr>'}</table><p class="m" style="margin-top:10px">This is the weak part of the sieve. The first $40 of spend tells much more.</p><div class="rw"><button class="go" data-view2="scorer">Open the video scorer</button></div>`; },
+  ads() { const o = ["earning", "slipping", "losing", "strong start", "normal start", "weak start", "product test", "too early", "too quiet"], l = D.run.filter(r => r.group === mk && r.state !== "too quiet").sort((a, b) => o.indexOf(a.state) - o.indexOf(b.state) || b.s7 - a.s7); return `${seg(["Rips", "Australia", "Mini", "Retargeting"])}<table><tr><th>Ad</th><th>Now</th><th class="r">7 days</th><th class="r o">All time</th><th class="r o">CPM</th><th class="r o">CTR</th><th class="o">Odds</th></tr>${l.map(r => `<tr><td><b>${h(r.line)}</b><small>${h(r.name)}</small></td><td class="${COL[r.state] || ""}">${cap(r.state)}</td><td class="r">${r.stage === "trial" ? `${r.sales} sales<small>${usd(r.spend)}</small>` : `${x2(r.b7)}<small>${usd(r.s7)}</small>`}</td><td class="r o">${x2(r.back)}</td><td class="r o">$${(r.cpm || 0).toFixed(0)}</td><td class="r o">${(100 * (r.ctr || 0)).toFixed(1)}%</td><td class="o m">${h(r.say)}</td></tr>`).join("") || '<tr><td colspan="7" class="m">No ads run here.</td></tr>'}</table><div class="rw"><button class="go" data-view2="results">Open Ad results</button></div>`; },
+  learn() { const l = D.habits.filter(r => W[r.where] === mk), s = D.signs, done = D.ideas.filter(i => /won|lost/.test(i.state)); return `${done.length ? `<p><b>${done.filter(i => i.state === "won").length} of ${done.length}</b> ideas from this app won.</p>` : ""}${seg(["Rips", "Australia"])}${D.laps?.groups[mk] ? `<table style="margin-bottom:26px"><tr><th>Way of opening. Repeat what pays, change the idea every time.</th><th class="o">Last laps</th><th class="r">Paid</th><th class="r">Of your next 10 ads</th></tr>${D.laps.groups[mk].routes.map(r => `<tr><td><b>${h(r.name)}</b><small>${h(r.best ? r.best.line : r.example)}</small></td><td class="o">${r.last.map(w => `<span class="${w ? "good" : "bad"}">${w ? "won" : "lost"}</span>`).join(" ")}</td><td class="r">${r.won} of ${r.laps}</td><td class="r"><b>${r.next}</b></td></tr>`).join("")}</table>` : ""}<table><tr><th>Against your other ads on the same days. Press a row to see the ads.</th><th class="r">Times</th><th class="r">Paid</th><th class="r o">Spent</th><th>Say</th></tr>${l.map((r, i) => `<tr class="exr" data-row="${mk + i}"><td>${row === mk + i ? "\u2212" : "+"} <b>${h(r.what)}</b></td><td class="r ${r.say === "more" ? "good" : r.say === "less" ? "bad" : ""}">${r.rel.toFixed(2)}</td><td class="r">${r.won} of ${r.ads}</td><td class="r o">${usd(r.spend)}</td><td>${{ more: "More", less: "Less", test: "Not sure" }[r.say]}</td></tr>${row === mk + i ? r.names.map(a => `<tr><td style="padding-left:22px">${h(a.line)}<small>${h(a.name)}</small></td><td class="r ${a.back >= a.even ? "good" : "bad"}">${x2(a.back)}</td><td></td><td class="r o">${usd(a.spend)}</td><td></td></tr>`).join("") : ""}`).join("")}</table>${s ? `<p style="margin-top:16px"><b>Free views don't tell if an ad sells:</b> ${s.viral.yes[0]} of ${s.viral.yes[1]} viral ones paid, ${s.viral.no[0]} of ${s.viral.no[1]} others did.</p>` : ""}`; },
+};
+
+let kind = localStorage.getItem("loop-kind") || "ads", lane = "", land = localStorage.getItem("loop-land") || "Rips";
+const dd = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }), tip = document.createElement("div"); tip.className = "tiph"; document.body.append(tip);
+const ads_ = () => kind === "ads", grp = () => ((ads_() ? D.laps?.groups : D.posts) || {})[land];
+// The home page in plain words (2026-12-27, "make it easy to understand"): one round loop, what to keep and stop, his turn, and the numbers behind a fold.
+const SAYS = { doubt: ["Start with something people ask you", "People ask if you need an electrician."], question: ["Start with a question", "Can you see it dripping?"], me: ["Start with your own story", "Was going to pay somebody to wire this."], you: ["Talk straight to them", "You don't need an electrician for this."], show: ["Start by pointing at it", "This is the whole setup."], plain: ["Start with a plain fact", "One bucket keeps 15 pots damp."] };
+const IDEA = { "Going away": "vacation", "Easy to set up, no electrician": "easy setup", "Fill it once a week, then forget it": "filling it once a week", "How many plants it does": "how many plants it does", "Watching it get set up": "showing the setup", "Water at the roots, less waste": "less wasted water", "Heat and drought": "heat", "A problem she knows": "a problem they know" };
+function facts() {
+  const g = D.laps?.groups[land], days = (D.posts?.[land]?.days || []).filter(d => Date.now() - new Date(d.day + "T12:00") < 8 * 864e5), P = days.flatMap(d => d.posts), run = D.run.filter(r => r.group === land && r.state !== "too quiet"), earn = run.filter(r => r.state === "earning").length, big = run.filter(r => r.stage === "proven").length;
+  const c = g.curve, now = Math.round((c.at(-1)?.[1] || 0) * .12), was = Math.round((c[Math.max(0, c.length - 13)]?.[1] || 0) * .12), R = g.routes;
+  const keep = R.filter(r => r.laps >= 4 && !r.tired && r.odds >= g.usual), stop = R.filter(r => r.laps >= 4 && (r.tired || r.odds < g.usual - 8)).sort((a, b) => b.tired - a.tired || a.odds - b.odds), tryy = R.filter(r => r.laps < 4 && r.next).sort((a, b) => b.next - a.next), worn = [...new Set(R.flatMap(r => r.worn))].map(w => IDEA[w] || w.toLowerCase());
+  return { g, P, run, earn, big, now, was, keep, stop, tryy, worn };
+}
+function loop(f) {
+  const best = f.keep[0] || f.tryy[0], ideas = D.ideas.filter(i => i.state === "idea").length, beat = f.P.filter(p => p.w).length, word = f.now > f.was ? "Better than before" : f.now < f.was ? "Worse than before" : "Same as before";
+  const S = [["1", "We post", `${f.P.length} videos this week`, `${f.run.length} ads are running`], ["2", "People react", `${f.earn} of ${f.big} ads make money`, `${beat} of ${f.P.length} videos did better than usual`], ["3", "We learn", best ? SAYS[best.key][0] : "Not enough yet", best ? best.laps >= 4 ? `${best.won} of ${best.laps} ads that did this made money` : "Worth a real try, we have too few ads to be sure" : ""], ["4", "We make a better one", ideas ? `${ideas} ideas ready` : "Pick what to make", "Press to see them"]];
+  return `<div class="ring"><svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="ah" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>${["M655 72 C 780 84, 850 122, 868 178", "M868 344 C 850 400, 780 436, 655 450", "M345 450 C 220 436, 150 400, 132 344", "M132 178 C 150 122, 220 84, 345 72"].map(d => `<path d="${d}" class="flow" marker-end="url(#ah)"/>`).join("")}</svg>
+  <div class="mid"><strong>${f.now} of 12</strong><b>of your last ads made money</b><span class="${f.now > f.was ? "good" : f.now < f.was ? "bad" : "m"}">${word} (${f.was} of 12)</span></div>
+  ${S.map(([n, t, v, s], i) => `<${i === 3 ? 'button data-view2="next"' : "div"} class="nd n${n}"><i>${n}</i><b>${t}</b><strong>${h(v)}</strong><span>${h(s)}</span></${i === 3 ? "button" : "div"}>`).join('')}</div>`;
+}
+function tell(f) {
+  const first = s => (s.match(/^.*?[.?!](?=\s|$)/) || [s])[0], said = (r, bad) => first((r.track || []).filter(t => !!t.w !== !!bad).at(-1)?.l || "");      // a real ad that won, or for "do less" one that lost
+  const li = (r, x, bad) => `<li><b>${SAYS[r.key][0]}</b><q>${h(said(r, bad) || SAYS[r.key][1])}</q><span class="m">${x || `${r.won} of ${r.laps} ads made money`}</span></li>`, none = s => `<li class="m">${s}</li>`;
+  return `<div class="three"><section><h3 class="good">Keep doing</h3><ul>${f.keep.slice(0, 2).map(r => li(r)).join("") || none("Nothing is clearly winning right now.")}</ul></section><section><h3>Try more</h3><ul>${f.tryy.slice(0, 2).map(r => li(r, r.laps ? `Only ${r.laps} ${r.laps === 1 ? "ad" : "ads"} so far` : "Never tried")).join("") || none("Everything got a fair try.")}</ul></section><section><h3 class="bad">Do less</h3><ul>${f.stop.slice(0, 2).map(r => li(r, r.tired ? "It used to work. The last 4 ads all lost." : "", 1)).join("") || none("Nothing to stop.")}${f.worn.length ? `<li><b>Bring these in a fresh way</b><span class="m">${h(f.worn.join(", "))}: used a lot lately. Keep them, but not the same again.</span></li>` : ""}</ul></section></div>`;
+}
+function week() {
+  const P = D.posts?.[land]?.days || [], A = D.laps.groups[land].routes.flatMap(r => r.track.map(l => ({ ...l, k: r.key }))), days = [...new Set([...P.map(p => p.day), ...A.map(a => a.d)])].sort().reverse().slice(0, all_ ? 12 : 4);
+  return `<h3 class="sec">What we learned, day by day</h3>${days.map(d => { const p = P.find(p => p.day === d)?.posts || [], b = p[0], z = p.at(-1); return `<div class="dayr"><b>${dd(d)}</b><div>${b ? `<p><span class="${b.w ? "good" : "m"}">${b.w ? "Worked" : "Nothing stood out"}</span> "${h(b.l)}" ${nf(b.v)} views${b.w ? "" : ", an ordinary day"}</p>` : ""}${z && z !== b && !z.w ? `<p><span class="bad">Didn't</span> "${h(z.l)}" ${nf(z.v)} views</p>` : ""}${A.filter(a => a.d === d).map(a => `<p><span class="${a.w ? "good" : "bad"}">${a.w ? "Ad made money" : "Ad lost money"}</span> "${h(a.l)}"</p>`).join("")}</div></div>`; }).join("")}<div class="rw"><button class="go" data-more>${all_ ? "Show fewer days" : "Show more days"}</button></div>`;
+}
+function wishes() {
+  const X = D.desires?.[land]; if (!X) return "";
+  const R = Object.fromEntries(X.rows.map(r => [r.desire, r])), mv = (D.desires.moved || []).filter(m => m.market === land).slice(0, 4);
+  return `<h3 class="sec">Which desire next?</h3><p class="m" style="max-width:80ch">Every video moves its desire up or down: do people stop, keep watching, click, share and save? 50 is ordinary. Nothing gets stopped by this list. It only shifts how many you make of each, in small steps.</p><table class="in" style="width:100%"><tr><th>Desire</th><th class="r">Of your next 100</th><th class="r">Score</th><th class="r">Ads that made money</th><th class="r o">Free posts</th></tr>${X.rows.map(r => `<tr><td><b>${h(r.desire)}</b><small>${X.next[0] === r.desire ? "Doing best right now" : X.next.at(-1) === r.desire ? "Hardly tried, worth one test" : r.why.filter(w => Math.abs(w[1]) >= .3).slice(0, 2).map(w => h(w[0].replace(/^(Ads|Posts): /, "")) + (w[1] > 0 ? ": good" : ": weak")).join(", ")}</small></td><td class="r"><b>${r.share}</b></td><td class="r ${r.score >= 55 ? "good" : r.score < 42 ? "bad" : ""}">${r.score}${r.was != null && r.was !== r.score ? `<small>was ${r.was}</small>` : ""}</td><td class="r">${r.won} of ${r.ads}</td><td class="r o">${r.posts}</td></tr>`).join("")}</table>${mv.length ? `<p class="m" style="margin-top:12px">${mv.map(m => `"${h(m.line.slice(0, 60))}" pushed <b>${h(m.desire)}</b> ${m.push > 0 ? "up" : "down"}.`).join("<br>")}</p>` : ""}`;
+}
+function winners(f) {
+  const l = f.run.filter(r => r.state === "earning").sort((a, b) => b.s7 - a.s7).slice(0, 5); if (!l.length) return "";
+  return `<h3 class="sec">Making money this week</h3><div class="wins">${l.map(r => `<div><img src="${D.pics ? D.pics[r.id] || "" : "/api/ad-image?id=" + r.id}" alt="" loading="lazy" onerror="this.remove()"><p>“${h(r.line)}”</p><b class="good">$${r.b7.toFixed(2)} back per $1</b><span class="m">${usd(r.s7)} spent in 7 days</span></div>`).join("")}</div>`;
+}
+const CALL = { yes: ["Looks good", "good"], no: ["Looks weak", "bad"], "": ["Can go both ways", ""] };
+const whys = w => (w || []).map(x => Array.isArray(x) ? x : [x.good, x.say]).map(([g, s]) => `<span class="${g ? "good" : "bad"}">${g ? "+" : "−"} ${h(s)}</span>`).join("<br>");
+function fresh() {
+  const l = D.run.filter(r => r.group === land && r.spend < 150 && r.spend >= 40 && D.sure?.[r.id]?.step), G = D.guess; if (!l.length || !G?.["40"]) return "";
+  const like = s => { const k = G[s.step]; return s.sure === "yes" ? `${k.yes[0]} of ${k.yes[1]} ads like this made money` : s.sure === "no" ? `only ${k.no[1] - k.no[0]} of ${k.no[1]} ads like this made money` : "one sign says yes, one says no"; };
+  return `<h3 class="sec">Your new ads</h3><table class="in" style="width:100%"><tr><th>Ad</th><th class="r">Spent</th><th class="r">Sales</th><th>The guess</th></tr>${l.map(r => { const s = D.sure[r.id], c = CALL[s.sure]; return `<tr><td><b>${h(r.name.split(" |")[0])}</b><br><span class="m">“${h(r.line.slice(0, 70))}”</span></td><td class="r">${usd(r.spend)}</td><td class="r">${r.sales}</td><td><b class="${c[1]}">${c[0]}</b><br><span class="m">${like(s)}</span></td></tr>`; }).join("")}</table>`;
+}
+function guesser() {
+  const G = D.guess; if (!G?.["0"]) return ""; const v = G.live || {}, x = G.extra, m = n => (n < 0 ? "−" : "+") + usd(Math.abs(n));
+  return `<h3 class="sec">How good is the guesser?</h3><p class="m" style="max-width:76ch">On past ads, each judged only with what we knew on that day.</p><table class="in" style="width:100%"><tr><th>When it said</th><th class="r">Made money</th></tr><tr><td><b>Looks good</b>, before launch</td><td class="r good">${G["0"].yes[0]} of ${G["0"].yes[1]}</td></tr><tr><td><b>Looks good</b>, after $40</td><td class="r good">${G["40"].yes[0]} of ${G["40"].yes[1]}</td></tr><tr><td><b>Looks weak</b>, after $40</td><td class="r bad">${G["40"].no[1] - G["40"].no[0]} of ${G["40"].no[1]}</td></tr><tr><td>All ads together</td><td class="r">${G["0"].all[0]} of ${G["0"].all[1]}</td></tr></table>
+  <p class="m" style="max-width:76ch;margin-top:12px">Its best third earned ${m(x[2])} extra per ad, its weakest third ${m(x[0])}. The real exam started December 27: ${v.sure?.[1] ? `<b>${v.sure[0]} of ${v.sure[1]}</b> sure guesses right on new ads.` : `${v.made || 0} guesses written down, no answers yet.`}</p>`;
+}
+function ready() {
+  const T = { Rips: "US", Australia: "Australia" };
+  return `<h3 class="sec" style="margin-top:34px">Ready to launch, best first</h3><p class="m" style="max-width:70ch">3 or 4 new ads per country at a time. Many at once make each one weaker.</p><div class="ready">${Object.entries(T).map(([g, n]) => { const l = D.wait.filter(c => c.group === g && c.chance != null && !(c.note || []).length).sort((a, b) => b.chance - a.chance || b.picked - a.picked).slice(0, 7); return `<section><h4>${n}</h4>${l.map(c => `<div><b class="ch ${c.sure === "yes" ? "good" : c.sure === "no" ? "bad" : ""}">${c.chance}</b><span><b>${h(c.name.replace(/^\d{4}-\d\d-\d\dT[\d_]+_/, "").replace(/_/g, " "))}</b><br><span class="m">“${h((c.said || "").split(/(?<=[.?!])\s/)[0].slice(0, 80))}”</span><br><small>${whys(c.why)}</small></span></div>`).join("") || '<p class="m">Nothing waiting.</p>'}</section>`; }).join("")}</div>`;
+}
+function proof() {
+  const a = D.against; if (!a) return "";
+  const s = x => x[1] ? `<b>${x[0]} of ${x[1]}</b> made money` : "none finished yet";
+  return `<p class="m" style="margin:16px 0 0;font-size:16px">Does the loop really help? New ads from Make next: ${s(a.loop)}${a.running ? `, ${a.running} running` : ""}. All other new ads: ${s(a.other)}. Counted since December 27.</p>`;
+}
+function selfcheck() {
+  const c = D.check; if (!c) return "";
+  const li = a => `<ul style="margin:6px 0 0;padding-left:19px;display:grid;gap:7px;max-width:85ch">${(a || []).map(x => `<li>${h(x)}</li>`).join("")}</ul>`;
+  return `<h3 class="sec">What we do wrong, checked every Sunday</h3><p style="font-size:18px;max-width:62ch;margin:8px 0 0">${h(c.short)}</p><details class="dfold" style="margin-top:10px"><summary style="cursor:pointer;color:var(--accent);font-weight:600">Read the whole self-check of ${dd(c.day)}</summary><p style="margin:14px 0 0"><b>What we do wrong</b></p>${li(c.wrong)}<p style="margin:16px 0 0"><b>What works</b></p>${li(c.right)}<p style="margin:16px 0 0"><b>What we change this week</b></p>${li(c.change)}<p style="margin:16px 0 0;max-width:85ch"><b>Test: ${h(c.test?.name)}.</b> ${h(c.test?.how)}</p></details>${c.ask ? `<p style="margin:14px 0 0"><b>A question for you:</b> ${h(c.ask)}</p>` : ""}`;
+}
+function numbers() {
+  const g = D.laps.groups[land];
+  return `<details class="nums" ${nums ? "open" : ""}><summary>Show me the numbers behind this</summary><table style="width:100%;margin-top:14px" class="in"><tr><th>How the ad starts</th><th class="r">Made money</th><th class="r">Chance now</th><th class="r">Of your next 10 ads</th></tr>${g.routes.map(r => `<tr><td><b>${SAYS[r.key][0]}</b></td><td class="r">${r.won} of ${r.laps}</td><td class="r">${r.odds} of 100</td><td class="r"><b>${r.next}</b></td></tr>`).join("")}</table>
+  <p class="m" style="max-width:80ch;margin-top:12px">How I get the chance: I count how many ads made money. New ads count more than old ones, and ads from the other country count for half. I also add two ordinary ads, so one lucky ad can't fool us. Two of your next 10 ads always try something else, so we keep learning.</p>${curve()}<h3 class="sec">Every step of the loop</h3><div id="fn"></div></details>`;
+}
+let nums = false, all_ = false;
+function curve() {
+  const c = D.laps?.groups[land]?.curve || []; if (c.length < 4) return "";
+  const X = i => 34 + i * (1040 / (c.length - 1)), Y = v => 128 - v * 1.12, now = c.at(-1)[1], was = c[Math.max(0, c.length - 13)][1];
+  return `<h3 class="sec">Is it getting better?</h3><p class="m">Of the last 12 ads, how many of 100 paid. ${now > was + 4 ? `Going up: from ${was} to ${now}.` : now < was - 4 ? `Going down: from ${was} to ${now}.` : `Flat: ${was} to ${now}.`} If the loop works, this line has to climb.</p><div class="trk"><svg viewBox="0 0 1140 160" role="img" aria-label="Share of the last 12 ads that paid">${[0, 50, 100].map(v => `<line x1="34" x2="1074" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text class="q" x="0" y="${Y(v) + 4}">${v}</text>`).join("")}<path d="M${c.map((p, i) => X(i).toFixed(1) + " " + Y(p[1]).toFixed(1)).join("L")}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>${c.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p[1])}" r="${i === c.length - 1 ? 5 : 3}" fill="var(--accent)" data-tip="${dd(p[0])}: ${p[1]} of 100"/>`).join("")}<text x="${X(c.length - 1) + 12}" y="${Y(now) + 5}">${now}</text><text class="q" x="34" y="156">${dd(c[0][0])}</text><text class="q" x="1074" y="156" text-anchor="end">${dd(c.at(-1)[0])}</text></svg></div>`;
+}
+function advice() { return `<h3 class="sec">Your turn</h3><p class="m" style="max-width:80ch">What do you know that the numbers don't? A desire to test, something buyers told you, something to stop. The script writer reads this with its next scripts, and it is saved in Obsidian.</p><div class="adv"><textarea data-advt rows="2" placeholder="For example: test more about people with bad knees, less about vacation" aria-label="Your advice"></textarea><button class="go p" data-adv>Tell the writer</button></div>${D.advice.map(a => { const i = D.ideas.find(i => i.advice && a.includes(i.advice.slice(0, 60))); return `<div class="advl"><span>${h(a.replace(/^- /, ""))}${i ? `<br><b class="${i.state === "won" ? "good" : i.state === "lost" ? "bad" : ""}">${{ idea: "Script ready in Make next", filming: "You are filming it", made: "Video made", running: "Running as an ad", won: "You were right, it made money", lost: "This one didn't make money" }[i.state] || ""}</b>` : ""}</span><button class="go" data-dropadv="${h(a)}" style="padding:2px 10px">Remove</button></div>`; }).join("")}`; }
+// The winner machine (winner_machine.py, 2026-12-29): which Facebook videos move, how each stood on day 2, 3 and 7, and their new versions.
+let days2 = false;
+function moving() {
+  const M = D.moving; if (!M) return "";
+  const day = r => r.days && [2, 3, 7].every(n => r.days[n] === "not measured") ? '<span class="m">Too old, not counted then</span>' : [2, 3, 7].map(n => { const x = r.days?.[n]; return `<span style="white-space:nowrap">Day ${n}: ${!x || x === "not yet" ? "not yet" : x === "not measured" ? "not counted" : `<b class="${x.moving ? "good" : ""}">+${nf(x.new)}</b>`}</span>`; }).join("<br>");
+  const vid = r => `<td><b>${h(r.line)}</b><small>${h(r.page)}, posted ${r.age === 0 ? "today" : r.age === 1 ? "yesterday" : r.age + " days ago"}. <a href="${h(r.link)}" target="_blank" rel="noopener" style="color:var(--accent)">Watch it</a></small></td>`;
+  const made = r => `<td>${r.made == null ? "" : r.no && !r.made ? `<span class="m">${h(cap(r.no))}</span>` : `<b>${r.made} of ${M.most}</b><small>${h(r.no ? cap(r.no) : r.made ? "The next one waits for its turn" : "Waits for its turn")}${r.free ? ". Free posts, not ads" : ""}</small>`}</td>`;
+  const table = (l, last) => `<table class="in" style="width:100%"><tr><th>Video</th><th class="r">Views now</th><th class="r">New in 24 hours</th><th class="o">Checked</th>${last ? "<th>New versions</th>" : ""}</tr>${l.map(r => `<tr>${vid(r)}<td class="r"><b>${nf(r.views)}</b></td><td class="r">${r.grow ? `<b class="${r.grow.moving ? "good" : ""}">+${nf(r.grow.new)}</b>${r.grow.over ? `<small>a day, over ${r.grow.over} days</small>` : ""}` : '<span class="m">Too early</span>'}</td><td class="o">${day(r)}</td>${last ? made(r) : ""}</tr>`).join("")}</table>`;
+  return `<h3 class="sec">Moving now</h3><p class="m" style="max-width:80ch">Facebook videos with ${nf(M.limit)} or more new views in a day, old ones too. The first day never counts. New versions take a place in the daily scripts, so you don't get more videos.</p>${M.old ? '<p class="bad">The view counts are more than 2 days old, so this list waits for new ones.</p>' : M.moving.length ? table(M.moving, true) : "<p>Nothing is moving today.</p>"}<details data-days2 ${days2 ? "open" : ""} style="margin-top:14px"><summary style="cursor:pointer;color:var(--accent);font-weight:600">Day 2, 3 and 7 of your newest videos${M.rest.length ? ", and older ones that get new versions" : ""}</summary>${M.rest.length ? `<h4 style="margin:18px 0 0">Also getting new versions</h4>${table(M.rest, true)}` : ""}<h4 style="margin:22px 0 0">Posted in the last 10 days</h4>${table(M.young, false)}</details>`;
+}
+// Is it getting better? (progress.py, 2026-12-30): how many of the last 30 main-page videos took off, day by day, the goals ahead, what adds up and what it learned.
+const one = p => p > 0 ? `1 in ${Math.max(1, Math.round(100 / p))}` : "0 in 30";
+function growing() {
+  const P = D.progress; if (!P?.take?.length) return "";
+  const T = P.take, t = d => new Date(d + "T12:00").getTime(), a = t(T[0][0]), z = t(T.at(-1)[0]), g = P.goals, e = t(g.at(-1).day), H = 250, top = Math.max(40, ...T.map(x => x[1])) + 2;
+  const X = d => { const v = t(d); return v <= z ? 40 + 440 * (v - a) / Math.max(1, z - a) : 480 + 210 * (v - z) / Math.max(1, e - z); }, Y = v => 22 + (H - 52) * (1 - v / top), pt = x => X(x[0]).toFixed(1) + " " + Y(x[1]).toFixed(1);
+  const low = T.reduce((m, x) => x[1] <= m[1] ? x : m), path = "M" + T.map(pt).join("L"), last = T.at(-1), K = P.knows || [], W = P.watch || [];
+  const mini = (l, hh = 46) => { if (l.length < 3) return ""; const mx = Math.max(...l), mn = Math.min(...l), x = i => 3 + 234 * i / (l.length - 1), y = v => 5 + (hh - 10) * (1 - (v - mn) / Math.max(.01, mx - mn)); return `<svg viewBox="0 0 240 ${hh}" aria-hidden="true" style="margin-top:9px;max-width:260px"><path d="M${l.map((v, i) => x(i).toFixed(1) + " " + y(v).toFixed(1)).join("L")}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(l.length - 1)}" cy="${y(l.at(-1))}" r="4" fill="currentColor"/></svg>`; };
+  const n = K.at(-1), w = W.at(-1), w0 = W[0];
+  return `<section class="grow" aria-label="Is it getting better"><div class="gtop"><div><div class="gbig">${one(P.now)}</div><p>of your last ${P.last} videos on the main Facebook page took off. That means ${nf(P.hit)} views or more.</p><div class="gdots">${P.recent.map(r => `<a class="${r.views >= P.hit ? "y" : ""}" href="${h(r.link)}" target="_blank" rel="noopener" data-tip="${dd(r.day)}: ${h(r.title)}, ${nf(r.views)} views" aria-label="${h(r.title)}, ${nf(r.views)} views"></a>`).join("")}</div></div>
+  <div class="gchart"><svg viewBox="0 0 740 ${H}" role="img" aria-label="Share of the last ${P.last} videos that took off: ${last[1]} of 100 now, goals ${g.map(x => x.pct + " by " + dd(x.day)).join(" and ")}"><line x1="40" x2="690" y1="${Y(0)}" y2="${Y(0)}" stroke="currentColor" opacity=".35"/><path d="${path}L${X(last[0])} ${Y(0)}L40 ${Y(0)}Z" fill="currentColor" opacity=".14"/><path d="${path}" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M${pt(last)}${g.map(x => "L" + X(x.day).toFixed(1) + " " + Y(x.pct).toFixed(1)).join("")}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="2 8" stroke-linecap="round"/>
+  ${T.map(x => `<circle cx="${X(x[0])}" cy="${Y(x[1])}" r="7" fill="transparent" data-tip="${dd(x[0])}: ${x[1]} of 100"/>`).join("")}<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="6.5" fill="currentColor"/><text class="big" x="${X(last[0]) - 10}" y="${Y(last[1]) - 15}" text-anchor="end">${one(last[1])} now</text>${low[1] < last[1] - 4 ? `<text class="dim" x="${X(low[0])}" y="${Math.min(...T.filter(x => Math.abs(X(x[0]) - X(low[0])) < 42).map(x => Y(x[1]))) - 14}" text-anchor="middle">${low[1] ? one(low[1]) : "none of 30"}</text>` : ""}
+  ${g.map((x, i) => `<circle cx="${X(x.day)}" cy="${Y(x.pct)}" r="6" fill="var(--accent)" stroke="currentColor" stroke-width="2.5"/><text class="big" x="${X(x.day)}" y="${Y(x.pct) + (i ? -16 : 28)}" text-anchor="middle">${one(x.pct)}</text>`).join("")}<text class="dim" x="40" y="${H - 6}">${dd(T[0][0])}</text><text class="dim" x="${X(last[0])}" y="${H - 6}" text-anchor="middle">${dd(last[0])}</text>${g.map(x => `<text class="dim" x="${X(x.day)}" y="${H - 6}" text-anchor="middle">Goal ${dd(x.day)}</text>`).join("")}</svg></div></div>
+  <div class="gfoot"><div><h4>People watch</h4>${w ? `<strong>${w[1]} seconds</strong><p class="m2">${w[1] > w0[1] ? "Up from" : w[1] < w0[1] ? "Down from" : "The same as"} ${w0[1]} on ${dd(w0[0])}. Hits get 10 or more.</p>${mini(W.map(x => x[1]))}` : "<p>No numbers yet.</p>"}</div><div><h4>It has learned from</h4>${n ? `<strong>${nf(n[1])} videos</strong><p class="m2">${n[2]} mistakes are locked, so the writer can't repeat them.</p>${mini(K.map(x => x[1]))}` : ""}</div><div><h4>What it learned last</h4><ul>${(P.learned || []).slice(0, 3).map(x => `<li><b>${dd(x.day)}</b>${h(x.text)}</li>`).join("")}</ul>${P.recipe ? `<p><b>${h(P.recipe)}</b></p>` : ""}</div></div>
+  <p class="m2" style="margin:20px 0 0;font-size:14.5px">With ${P.a_day} videos a day, ${one(P.now)} is about ${P.month} that take off in a month. ${g.map(x => `${one(x.pct)} would be ${x.month}`).join(", ")}. The newest ${P.young} days don't count yet, because videos need time.</p></section>`;
+}
+function home() {
+  if (!D.laps?.groups?.[land]) { box.innerHTML = '<p class="m">Counting your ads. One moment.</p>'; return; }
+  const keep = box.querySelector("[data-advt]")?.value || "", f = facts(), best = f.keep[0];
+  box.innerHTML = `<div class="top1"><h2>${best ? `${SAYS[best.key][0]}. It works best right now.` : "Your best way to start wore out. Time to try something new."}</h2><div class="seg2" style="margin:0"><button data-land="Rips" class="${land === "Rips" ? "on" : ""}">US</button><button data-land="Australia" class="${land === "Australia" ? "on" : ""}">Australia</button></div></div>${D.changed ? `<p style="margin:6px 0 0;max-width:86ch"><b>Changed today because of yesterday's results:</b> ${h(D.changed)}</p>` : ""}${growing()}${moving()}${loop(f)}${proof()}${winners(f)}${fresh()}${tell(f)}${wishes()}${guesser()}${selfcheck()}${advice()}${week()}${numbers()}`;
+  const ta = box.querySelector("[data-advt]"); if (ta) ta.value = keep;
+  box.querySelector("[data-days2]")?.addEventListener("toggle", e => { days2 = e.target.open; });
+  box.querySelector(".nums").addEventListener("toggle", e => { nums = e.target.open; if (nums) funnel(box.querySelector("#fn")); });
+  if (nums) funnel(box.querySelector("#fn"));
+}
+box.addEventListener("pointermove", e => { const t = e.target.dataset?.tip; if (!t) { tip.style.display = "none"; return; } tip.textContent = t; tip.style.display = "block"; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, e.clientX + 14) + "px"; tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 12) + "px"; });
+box.addEventListener("pointerleave", () => tip.style.display = "none");
+box.addEventListener("keydown", e => { const g = e.target.closest?.("[data-lane]"); if (g && e.key === "Enter") { lane = g.dataset.lane; home(); } });
+function funnel(box) {
+  const r = D.run, n = s => r.filter(x => x.state === s).length, best = D.wait.filter(c => c.chance != null).sort((a, b) => b.picked - a.picked || b.chance - a.chance)[0], ideas = D.ideas.filter(i => i.state === "idea").length, more = D.habits.filter(x => x.where === "Kit US" && x.say === "more" && x.kind !== "Words").sort((a, b) => (b.won + 1) / (b.ads + 2) - (a.won + 1) / (a.ads + 2))[0], bad = n("losing") + n("slipping"), T = D.top;
+  const S = [["top", "Top of funnel ads", T.new == null ? "?" : nf(T.new) + " views", T.new == null ? "No numbers yet" : `in a day. Your usual videos get ${nf(T.usual)}${T.ready ? "" : ", still early"}`], ["next", "Make next", ideas || "0", ideas ? "ideas wait for your pick" : "Ask for 3 new ideas"], ["maker", "Video maker", nf((D.maker.us || 0) + (D.maker.au || 0)), "videos ready to post"], ["score", "Video scorer", best ? best.chance + "/100" : "?", best ? `Best one waiting: "${h(best.said.split(/(?<=[.?!])\s/)[0].slice(0, 62))}"` : "Nothing waits"], ["ads", "Ad results", `${n("earning")} earn`, `${bad} ${bad === 1 ? "doesn't" : "don't"}. ${n("weak start")} new ones started weak, ${n("strong start")} strong`], ["learn", "What we learned", more ? `${more.won} of ${more.ads}` : "?", more ? `ads paid that did this: ${h(more.what)}` : ""]];
+  box.innerHTML = `<h2>${n("earning")} ads earn money now. ${ideas ? `${ideas} ideas wait for you.` : "Time to pick what to make next."}</h2><p class="m">${D.busy ? "Reading the newest numbers" : D.at ? "Meta numbers of " + new Date(D.at.replace(" ", "T")).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" }) : ""} <button class="go" data-refresh style="padding:2px 10px;margin-left:8px" ${D.busy ? "disabled" : ""}>Refresh</button></p>
+  <div class="lp"><svg class="back" aria-hidden="true"></svg><span class="backt">What we learn goes back to the top</span>${S.map(([k, t, v, s], i) => `<div class="st ${open === k ? "on" : ""}" style="width:${open === k ? 100 : 100 - i * 5}%"><button data-open2="${k}" aria-expanded="${open === k}"><i class="n">${i + 1}</i><b class="t">${t}</b><strong>${v}</strong><span class="say m">${s}</span></button>${open === k ? `<div class="in">${inside[k]()}</div>` : ""}</div>`).join("")}</div>`;
+  const sv = box.querySelector("svg.back"), H = box.querySelector(".lp").clientHeight; sv.innerHTML = `<path d="M8 ${H - 40} C 60 ${H - 40}, 62 ${H - 60}, 62 ${H - 100} L 62 90 C 62 50, 60 34, 14 34" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/><path d="M24 25 L12 34 L24 43" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+const ST = { idea: "Not picked yet", filming: "Filming it", made: "Made", running: "Runs as an ad", won: "Won", lost: "Lost" };
+function next() {
+  const l = D.ideas;
+  box.innerHTML = `<h2>What should I make next?</h2><p class="m" style="max-width:70ch">Two ideas take an opening that pays, with a fresh idea. One is truly new. You pick.</p><div class="rw"><button class="go p" data-think ${D.thinking ? "disabled" : ""}>${D.thinking ? "Thinking, about a minute" : l.some(i => i.state === "idea") ? "Give me 3 other ideas" : "Give me 3 ideas"}</button></div>${D.error ? `<p class="bad" style="margin-top:12px">${h(D.error)}</p>` : ""}
+  ${l.map(i => `<div class="idea"><h3>${h(i.name)}<span>${{ US: "US", AU: "Australia", MINI: "Mini" }[i.market] || ""}${i.from ? ", from " + h(i.from) : ""}</span>${i.guess && /idea|filming|made/.test(i.state) ? `<b class="${i.guess.sure === "yes" ? "good" : i.guess.sure === "no" ? "bad" : ""}" style="float:right">${i.guess.chance}<small class="m" style="font-weight:500"> of 100</small></b>` : ""}</h3><div>${i.words ? `<blockquote>${h(i.words)}</blockquote>` : ""}</div><dl>${[["What is different", i.change], ["First shot", i.first], ["Why it could sell", i.why], ["What we expect", i.expect]].filter(x => x[1]).map(([t, v]) => `<div><dt>${t}</dt><dd>${h(v)}</dd></div>`).join("")}${i.film?.length ? `<div><dt>Film this</dt><dd><ul>${i.film.map(f => `<li>${h(f)}</li>`).join("")}</ul></dd></div>` : ""}</dl>
+  <div class="rw">${i.post ? `<span class="m">As a free post: ${nf(i.post.views)} views</span>` : ""}${i.result ? `<b class="${i.state === "won" ? "good" : i.state === "lost" ? "bad" : ""}">${ST[i.state]}: ${x2(i.result.back)} back on ${usd(i.result.spend)}, ${i.result.sales} sales</b>` : ""}${i.state === "idea" ? `<button class="go p" data-st="filming" data-id="${i.id}">I'll film this</button><button class="go" data-st="no" data-id="${i.id}">Not this one</button>` : `<select data-sel="${i.id}" aria-label="Where it stands">${Object.entries(ST).filter(([k]) => !/won|lost/.test(k) || k === i.state).map(([k, t]) => `<option value="${k}" ${k === i.state ? "selected" : ""}>${t}</option>`).join("")}</select><select data-ad="${i.id}" aria-label="Which ad is it" style="width:300px"><option value="">Which ad is it?</option>${D.ads.filter(a => a.made >= i.made || a.id === i.ad).map(a => `<option value="${a.id}" ${a.id === i.ad ? "selected" : ""}>${h(a.name)}: ${h(a.line.slice(0, 44))}</option>`).join("")}</select><input data-note="${i.id}" value="${h(i.note)}" placeholder="What did you learn?" style="flex:1;min-width:200px" aria-label="What did you learn">`}${i.words && i.market !== "MINI" ? `<button class="go" data-use="${i.id}">Put the words in the video maker</button>` : ""}<button class="go" data-copy="${i.id}">Copy the words</button></div></div>`).join("")}
+  ${ready()}<div class="rw" style="margin-top:26px"><input data-own placeholder="Or write your own idea" style="flex:1;min-width:240px" aria-label="Your own idea"><button class="go" data-add>Add</button></div>`;
+}
+function draw() { if (!mode) return; if (!D) { box.innerHTML = '<p class="m">One moment</p>'; return; } mode === "home" ? home() : next(); }
+async function load(force) { const r = await fetch("/api/loop").then(r => r.json()).catch(() => null); if (r && !r.error) { const s = JSON.stringify(r), same = load.sig === s; load.sig = s; D = r; if (force || !same && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "")) draw(); } else if (r?.error || !D) { D = D || null; } }
+window.homeShow = which => { const was = mode; setTimeout(() => { if (mode !== was) work.scrollTop = 0; }); mode = which === "home" || which === "next" ? which : ""; work.classList.toggle("home-view", !!mode); document.body.classList.toggle("home-on", !!mode); box.hidden = !mode; clearInterval(timer); if (mode) { draw(); load(1); timer = setInterval(() => { if (!document.hidden) load(); }, 5000); } };
+box.addEventListener("click", async e => { const b = e.target.closest("button, tr[data-row], [data-lane]"); if (!b) return; const d = b.dataset; let r;
+  if (d.lane) { lane = d.lane; return home(); } if (d.kind) { kind = d.kind; lane = ""; localStorage.setItem("loop-kind", kind); return home(); } if (d.land) { land = d.land; lane = ""; localStorage.setItem("loop-land", land); return home(); } if ("more" in d) { all_ = !all_; return home(); }
+  if ("adv" in d) { const t = box.querySelector("[data-advt]"); r = await post("advice", { text: t.value }); if (r.error) return alert(r.error); t.value = ""; load.sig = ""; return load(1); } if (d.dropadv) { await post("advice", { drop: d.dropadv }); return load(1); }
+  if (d.view2) return showView(d.view2); if (d.open2) { open = open === d.open2 ? "" : d.open2; return home(); } if (d.mk) { mk = d.mk; localStorage.setItem("loop-mk", mk); return home(); } if (d.row) { row = row === d.row ? "" : d.row; return home(); }
+  if (d.use) { const i = D.ideas.find(i => i.id === d.use), s = document.getElementById("gen-scripts"); s.value = (s.value.trim() ? s.value.trim() + "\n\n" : "") + i.words; s.dispatchEvent(new Event("input", { bubbles: true })); if (i.state === "idea") await post("idea", { id: i.id, state: "filming" }); return showView("videos"); }
+  if (d.copy) { const i = D.ideas.find(i => i.id === d.copy); await navigator.clipboard.writeText(i.words || i.name).catch(() => {}); b.textContent = "Copied"; return; }
+  if ("refresh" in d) { D.busy = true; home(); r = await post("refresh"); } else if ("think" in d) { D.thinking = true; next(); r = await post("think"); } else if (d.st) r = await post("idea", { id: d.id, state: d.st }); else if ("add" in d) { r = await post("idea", { words: box.querySelector("[data-own]").value }); if (r.error) return alert(r.error); } else return;
+  setTimeout(() => load(1), 300); });
+box.addEventListener("change", async e => { const d = e.target.dataset; if (d.sel) await post("idea", { id: d.sel, state: e.target.value }); else if (d.ad) await post("idea", { id: d.ad, ad: e.target.value, state: e.target.value ? "running" : "made" }); else if (d.note) await post("idea", { id: d.note, note: e.target.value }); else return; e.target.blur(); load(1); });
+addEventListener("resize", () => mode === "home" && D && home());
+document.querySelector("header .logo").addEventListener("click", () => showView("home"));
+if (!document.documentElement.dataset.product && /^(home|next)$/.test(sessionStorage.getItem("ugc-view") || "")) showView(sessionStorage.getItem("ugc-view"));
+})();
+</script><script>
+const enc = async o => { const raw = $k.key.replace(/-/g, "+").replace(/_/g, "/"), k = await crypto.subtle.importKey("raw", b64d(raw + "=".repeat((4 - raw.length % 4) % 4)), "AES-GCM", false, ["encrypt"]), iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode("jarvis1") }, k, new TextEncoder().encode(JSON.stringify(o)))), b = u => { let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }; return JSON.stringify({ v: 1, iv: b(iv), ct: b(ct) }); };
+let STATE = null, STAMP = 0, ROAD = null, WAIT = 0;
+const note = () => { const m = Math.round((Date.now() / 1000 - STAMP) / 60); document.getElementById("asofm").textContent = WAIT > Date.now() ? "Asking your PC" : STAMP ? (m < 2 ? "Up to date" : "From " + (m < 60 ? m + " min" : Math.round(m / 60) + " h") + " ago") : ""; };
+async function tell(what, body) { if (!ROAD) return false; await _fetch(ROAD.bus + "/" + ROAD.topic + "-maker", { method: "POST", body: await enc({ at: Date.now() / 1000, id: crypto.randomUUID(), do: what, body: body || {} }) }); listen(); return true; }
+async function listen() { const since = Math.floor(Date.now() / 1000) - 3; WAIT = Date.now() + 90000; note(); while (Date.now() < WAIT) { await new Promise(r => setTimeout(r, 2500)); try { const t = await (await _fetch(ROAD.bus + "/" + ROAD.topic + "-live/json?poll=1&since=" + since, { cache: "no-store" })).text(), l = t.trim().split("\n").filter(Boolean); if (l.length) { const mk = JSON.parse(JSON.parse(l.at(-1)).message).maker; if (!mk) continue; FRESH.back = mk; const d = await locked("back"); if (d.at > STAMP) { STAMP = d.at; STATE = d.data; WAIT = 0; note(); return; } } } catch (e) {} } WAIT = 0; note(); }
+const _fetch = window.fetch.bind(window);
+window.fetch = async (u, o) => { u = String(u); if (!u.startsWith("/api/loop")) return _fetch(u, o); const say = x => new Response(JSON.stringify(x), { headers: { "Content-Type": "application/json" } }); if (u === "/api/loop") return say(STATE || { error: "none" }); const ok = await tell(u.split("/").pop(), JSON.parse(o?.body || "{}")).catch(() => false); return say(ok ? { ok: true } : { error: "Your PC can't be reached right now." }); };
+function showView(v) { homeShow(v === "next" ? "next" : "home"); document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.v === (v === "next" ? "next" : "home"))); scrollTo(0, 0); }
+(async () => { if (!$k.key) { document.getElementById("gate2").hidden = false; return; } try { const d = await locked("maker.json"); STATE = d.data; STAMP = d.at; ROAD = d.wake; } catch (e) { document.getElementById("gate2").hidden = false; return; } note(); setInterval(note, 5000); showView("home"); tell("open").catch(() => {}); document.addEventListener("visibilitychange", () => { if (!document.hidden) tell("open").catch(() => {}); }); })();
+</script></body></html>

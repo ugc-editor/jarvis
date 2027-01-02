@@ -1,0 +1,68 @@
+# Copied here by the PC from the app's private project (cloud/jarvis_jobs/ad-monitor.yml). Public project = free minutes.
+# The log shows one word per step; everything else stays in the private project.
+name: Ad monitor
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test alert"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: ad-monitor
+  cancel-in-progress: false
+jobs:
+  check:
+    if: vars.JOBS_HERE == 'true' || inputs.test == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ugc-editor/ugc
+          token: ${{ secrets.REPAIR_GH_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            cloud
+            src
+      - name: Memory back
+        run: python3 cloud/run_private.py start ad-monitor
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Look (read only)
+        run: python3 cloud/run_private.py run ad-monitor python3 cloud/ad_monitor_run.py
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CALL_ME_USER: ${{ secrets.CALL_ME_USER }}
+          TEST: ${{ inputs.test }}
+      - name: Numbers for the 3-day report (read only)
+        if: always()
+        continue-on-error: true
+        run: python3 cloud/run_private.py run ad-monitor python3 cloud/ads_summary_run.py
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+      - name: Memory and log saved (private)
+        if: always()
+        run: python3 cloud/run_private.py end ad-monitor
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Check in
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          STATUS: ${{ job.status }}
+        run: |
+          [ -n "$NTFY_TOPIC" ] && curl -s -m 10 -o /dev/null -d "gh-ad-monitor: $STATUS" "${BUS_URL:-https://ntfy.sh}/$NTFY_TOPIC-health" || true

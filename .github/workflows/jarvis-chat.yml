@@ -1,0 +1,43 @@
+# Jarvis chat on Telegram (his word 2026-12-04). Lives in the public page repo ugc-editor/jarvis (copied there by the
+# PC from ugc-editor/cloud/jarvis_chat_workflow.yml). Started by the relay (Cloudflare) the moment he messages the
+# bot; answers with Claude on his subscription, read-only. The log never shows the chat or a number.
+name: Jarvis chat
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-chat
+  cancel-in-progress: false
+
+jobs:
+  answer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Tools (side by side, the runner's own Python)
+        run: |
+          python3 -m pip install -q --user --break-system-packages cryptography==44.0.0 >/dev/null 2>&1 &
+          (curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1             || npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 || true) &
+          wait
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Answer him
+        env:
+          BUS_URL: ${{ secrets.BUS_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          JARVIS_KEY: ${{ secrets.JARVIS_KEY }}
+          SHOPIFY_STORE: ${{ secrets.SHOPIFY_STORE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+        run: python3 jarvis_chat.py

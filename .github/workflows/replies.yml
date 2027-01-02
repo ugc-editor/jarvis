@@ -1,0 +1,70 @@
+# Copied here by the PC from the app's private project (cloud/jarvis_jobs/replies.yml). Public project = free minutes.
+# The log shows one word per step; everything else stays in the private project.
+name: Comment replies
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "Practice run: send and delete nothing"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: comment-replies
+  cancel-in-progress: false
+jobs:
+  reply:
+    if: vars.SOCIAL_HERE == 'true' || inputs.dry == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ugc-editor/ugc
+          token: ${{ secrets.REPAIR_GH_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            cloud
+            src
+      - name: Memory back
+        run: python3 cloud/run_private.py start replies
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Writers
+        env:
+          READY: ${{ secrets.META_PAGE_TOKEN != '' && secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$READY" = "true" ]; then npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 || true; fi
+          if [ "$HAS_KEY" = "true" ]; then python3 -m pip install --quiet --user --break-system-packages anthropic >/dev/null 2>&1 || true; fi
+      - name: Replies
+        run: python3 cloud/run_private.py run replies python3 cloud/replies_run.py
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CALL_ME_USER: ${{ secrets.CALL_ME_USER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DRY: ${{ inputs.dry }}
+      - name: Memory and log saved (private)
+        if: always()
+        run: python3 cloud/run_private.py end replies
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Check in
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          STATUS: ${{ job.status }}
+        run: |
+          [ -n "$NTFY_TOPIC" ] && curl -s -m 10 -o /dev/null -d "gh-replies: $STATUS" "${BUS_URL:-https://ntfy.sh}/$NTFY_TOPIC-health" || true

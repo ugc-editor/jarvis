@@ -1,0 +1,61 @@
+# Copied here by the PC from the app's private project (cloud/jarvis_jobs/store-check.yml). Public project = free minutes.
+# The log shows one word per step; everything else stays in the private project.
+name: Store check
+on:
+  schedule:
+    - cron: "20 0,2,12,14,16,18,20,22 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test alert"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: store-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: vars.JOBS_HERE == 'true' || inputs.test == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ugc-editor/ugc
+          token: ${{ secrets.REPAIR_GH_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            cloud
+            src
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q playwright==1.64.0
+      - name: Memory back
+        run: python3 cloud/run_private.py start store-check
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Look at the store
+        run: python3 cloud/run_private.py run store-check python cloud/store_check.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CALL_ME_USER: ${{ secrets.CALL_ME_USER }}
+          TEST: ${{ inputs.test }}
+      - name: Memory and log saved (private)
+        if: always()
+        run: python3 cloud/run_private.py end store-check
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Check in
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          STATUS: ${{ job.status }}
+        run: |
+          [ -n "$NTFY_TOPIC" ] && curl -s -m 10 -o /dev/null -d "gh-store-check: $STATUS" "${BUS_URL:-https://ntfy.sh}/$NTFY_TOPIC-health" || true

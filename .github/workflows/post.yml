@@ -1,0 +1,53 @@
+# Copied here by the PC from the app's private project (cloud/jarvis_jobs/post.yml). Public project = free minutes.
+# The log shows one word per step; everything else stays in the private project.
+name: Instagram posting
+on:
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "Practice run: publish nothing"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: instagram-posting
+  cancel-in-progress: false
+jobs:
+  post:
+    if: vars.SOCIAL_HERE == 'true' || inputs.dry == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ugc-editor/ugc
+          token: ${{ secrets.REPAIR_GH_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: |
+            cloud
+            src
+      - name: Post
+        run: python3 cloud/run_private.py run posting python3 cloud/post_run.py
+        env:
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CALL_ME_USER: ${{ secrets.CALL_ME_USER }}
+          GITHUB_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+          DRY: ${{ inputs.dry }}
+      - name: Memory and log saved (private)
+        if: always()
+        run: python3 cloud/run_private.py end posting
+        env:
+          REPAIR_GH_TOKEN: ${{ secrets.REPAIR_GH_TOKEN }}
+      - name: Check in
+        if: always() && inputs.dry != true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BUS_URL: ${{ secrets.BUS_URL }}
+          STATUS: ${{ job.status }}
+        run: |
+          [ -n "$NTFY_TOPIC" ] && curl -s -m 10 -o /dev/null -d "gh-posting: $STATUS" "${BUS_URL:-https://ntfy.sh}/$NTFY_TOPIC-health" || true
